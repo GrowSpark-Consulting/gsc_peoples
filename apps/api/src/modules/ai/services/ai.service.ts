@@ -12,6 +12,8 @@ import {
   type AiNoticeStatus,
   type AiSource,
   type AiStatus,
+  type InsightsObservations,
+  type ObservationPeriod,
 } from '@gsc/contracts';
 import { ConflictError, NotFoundError } from '../../../shared/errors';
 import { logger as defaultLogger } from '../../../shared/utils/logger';
@@ -21,6 +23,8 @@ import { buildSystemPrompt } from '../prompts/system.prompt';
 import type { AiChatTurn, AiCompletion, AiProvider, AiTokenUsage } from '../providers/ai-provider';
 import type { ToolRunner } from '../tools/tool-runner';
 import type { ToolCaller } from '../tools/tool.types';
+import type { InsightsService } from '../../insights/insights.service';
+import { applyAiObservationWording, buildObservationWordingMessages } from '../../insights/observations.ai';
 import type { AiRepositories, ConversationRow, FeedbackRow, MessageRow, TenantCtx, UsageStatus } from '../repositories/ai.repositories';
 import { CHAT_REQUEST_TYPE, createAiUsageService, type AiReservation, type QuotaScope } from './ai-usage.service';
 
@@ -114,6 +118,8 @@ export interface AiServiceDeps {
   logger?: Log;
   /** HR data tools. Used only when `config.hrToolsEnabled`; null/absent = the model gets no tools. */
   toolRunner?: ToolRunner | null;
+  /** Workforce intelligence service for optional AI observation wording. */
+  insights?: InsightsService;
 }
 
 export function conversationTitle(message: string): string {
@@ -416,6 +422,69 @@ export function createAiService(deps: AiServiceDeps) {
           averageLatencyMs: requests ? Math.round(latencyTotal / requests) : null,
         },
       };
+    },
+
+    /**
+     * Optional AI wording for deterministic observations. Reuses the same notice gate, daily quota, usage logging,
+     * and provider error handling as chat, while sending only unsuppressed observation facts (never PII or raw rows).
+     */
+    async wordObservations(caller: AiCaller, period: ObservationPeriod, options: ChatOptions = {}): Promise<InsightsObservations> {
+      if (!deps.insights) throw AiError.disabled();
+      const deterministic = await deps.insights.observations(
+        { userId: caller.userId, companyId: caller.companyId, employeeId: caller.employeeId ?? null, permissions: caller.permissions ?? [] },
+        period,
+      );
+      if (deterministic.observations.length === 0) return deterministic;
+      if (!config.enabled || !provider) {
+        return { ...deterministic, ai: { status: 'unavailable', rejected: 0 } };
+      }
+      const ctx = ctxOf(caller);
+      if (!(await repos.notice.find(ctx, caller.userId, noticeVersion))) {
+        log.info({ event: 'ai.insights.notice_required', ...ids(caller) }, 'AI observation wording refused: notice not acknowledged');
+        throw AiError.noticeRequired();
+      }
+      let reservation: AiReservation;
+      try {
+        reservation = await usage.reserve(ctx, caller.userId);
+      } catch (e) {
+        const scope = (e as { quotaScope?: QuotaScope }).quotaScope;
+        if (scope) log.info({ event: 'ai.insights.quota_exceeded', scope, ...ids(caller) }, 'AI observation wording refused: daily allowance used');
+        throw e;
+      }
+      try {
+        const messages = buildObservationWordingMessages(deterministic);
+        const started = monotonic();
+        let completion: AiCompletion;
+        try {
+          completion = await provider.complete({ messages, maxOutputTokens: config.maxOutputTokens, signal: options.signal });
+        } catch (err) {
+          const e = err instanceof AiProviderError ? err : new AiProviderError('unavailable', 'Unexpected provider failure');
+          const latencyMs = monotonic() - started;
+          if (e.kind !== 'cancelled') consecutiveFailures += 1;
+          log[e.kind === 'cancelled' ? 'info' : 'warn'](
+            { event: e.kind === 'cancelled' ? 'ai.insights.cancelled' : 'ai.insights.failed', ...ids(caller), provider: provider.name, kind: e.kind, latencyMs: Math.round(latencyMs) },
+            e.kind === 'cancelled' ? 'AI observation wording cancelled' : 'AI observation wording failed',
+          );
+          await usage
+            .record(ctx, { userId: caller.userId, model: provider.model, requestType: 'insights_observations', inputTokens: 0, outputTokens: 0, status: usageStatusFor(e), latencyMs }, reservation.id)
+            .catch((recordErr: unknown) => log.error({ event: 'ai.usage.record_failed', err: recordErr }, 'Could not record AI usage'));
+          if (e.kind === 'cancelled') throw AiError.fromProvider(e);
+          return { ...deterministic, ai: { status: 'unavailable', rejected: 0 } };
+        }
+        const latencyMs = monotonic() - started;
+        consecutiveFailures = 0;
+        const tokens = completion.usage ?? { inputTokens: 0, outputTokens: 0 };
+        await usage.record(
+          ctx,
+          { userId: caller.userId, model: completion.model, requestType: 'insights_observations', inputTokens: tokens.inputTokens, outputTokens: tokens.outputTokens, status: 'SUCCESS', latencyMs },
+          reservation.id,
+        );
+        log.info({ event: 'ai.insights', ...ids(caller), provider: provider.name, model: completion.model, latencyMs: Math.round(latencyMs), ...tokens }, 'AI observation wording completed');
+        const worded = applyAiObservationWording(deterministic, completion.content);
+        return { ...deterministic, ...worded };
+      } finally {
+        await reservation.release();
+      }
     },
   };
 }

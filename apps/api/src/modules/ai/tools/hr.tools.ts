@@ -6,6 +6,7 @@ import { WORKING_STATUSES, daysBetween, isoWeekday, toDateOnly } from '../../att
 import { monthDays, summarize, type AttendanceSummary, type CompanyCalendar } from '../../attendance/month';
 import {
   NOT_INACTIVE,
+  attendancePopulationWhere,
   companyPendingLeaveWhere,
   countToday,
   managerPendingLeaveWhere,
@@ -106,7 +107,7 @@ export function periodRange(period: Period, today: Date): { start: Date; end: Da
 /** Attendance rows for a date range (whole months are computed by the month rules, then cut to the range). */
 async function attendanceInRange(db: TenantDb, calendar: CompanyCalendar, scope: DataScope, start: Date, end: Date) {
   const employees = (await db.employee.findMany({
-    where: { AND: [employeeInScope(scope), { OR: [{ status: { in: [...WORKING_STATUSES] } }, { exitDate: { gte: start } }] }, { OR: [{ joiningDate: null }, { joiningDate: { lte: end } }] }] },
+    where: { AND: [employeeInScope(scope), attendancePopulationWhere(start, end)] },
     select: { id: true, joiningDate: true, exitDate: true },
   })) as { id: string; joiningDate: Date | null; exitDate: Date | null }[];
   const from = toDateOnly(start);

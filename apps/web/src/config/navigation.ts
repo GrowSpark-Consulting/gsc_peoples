@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Sparkles,
   Settings,
+  TrendingUp,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { id: 'leave', label: 'Leave', href: '/leave', icon: CalendarDays, anyPermission: [PERMISSIONS.LEAVE_READ_ALL, PERMISSIONS.LEAVE_READ_TEAM, PERMISSIONS.LEAVE_READ_SELF] },
   { id: 'onboarding', label: 'Onboarding', href: '/onboarding', icon: UserPlus, anyPermission: [PERMISSIONS.ONBOARDING_READ_ALL, PERMISSIONS.ONBOARDING_READ_SELF] },
   { id: 'documents', label: 'Documents', href: '/documents', icon: FileText, anyPermission: [PERMISSIONS.DOCUMENT_READ_ALL, PERMISSIONS.DOCUMENT_READ_TEAM, PERMISSIONS.DOCUMENT_READ_SELF] },
+  { id: 'ai-insights', label: 'AI Insights', href: '/dashboard/ai-insights', icon: TrendingUp, anyPermission: [PERMISSIONS.DASHBOARD_READ_ALL, PERMISSIONS.DASHBOARD_READ_TEAM, PERMISSIONS.DASHBOARD_READ_SELF] },
   { id: 'ai-assistant', label: 'AI Assistant', href: '/dashboard/ai-assistant', icon: Sparkles, anyPermission: [PERMISSIONS.AI_CHAT] },
   { id: 'reports', label: 'Reports', href: '/reports', icon: ChartColumn, anyPermission: [PERMISSIONS.ATTENDANCE_REPORT] },
   { id: 'settings', label: 'Settings', href: '/settings', icon: Settings, anyPermission: [PERMISSIONS.SETTINGS_READ, PERMISSIONS.USER_ACCOUNT_READ, PERMISSIONS.AUDIT_READ] },
@@ -35,7 +37,7 @@ const byId = (...ids: string[]) => NAV_ITEMS.filter((i) => ids.includes(i.id));
 
 export const NAV_SECTIONS: SidebarSection[] = [
   { items: byId('dashboard', 'employees', 'departments', 'attendance', 'leave', 'onboarding', 'documents') },
-  { heading: 'Insights', items: byId('reports', 'ai-assistant') },
+  { heading: 'Insights', items: byId('reports', 'ai-insights', 'ai-assistant') },
   { heading: 'Workspace', items: byId('settings') },
 ];
 

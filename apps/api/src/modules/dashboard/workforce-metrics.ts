@@ -32,6 +32,15 @@ export const workingWhere = (today: Date) => ({
   AND: [{ status: { in: [...WORKING_STATUSES] } }, { OR: [{ joiningDate: null }, { joiningDate: { lte: today } }] }],
 });
 
+/**
+ * People whose attendance is reported for a date range: expected at work now, or left during/after the range, and
+ * joined by its end (monthDays then drops the days before joining and after exit). Used by the HR data tools and by
+ * workforce intelligence, so both cover the same people.
+ */
+export const attendancePopulationWhere = (start: Date, end: Date) => ({
+  AND: [{ OR: [{ status: { in: [...WORKING_STATUSES] } }, { exitDate: { gte: start } }] }, { OR: [{ joiningDate: null }, { joiningDate: { lte: end } }] }],
+});
+
 /** Statuses that count as "not inactive" in headcounts. */
 export const NOT_INACTIVE = { status: { notIn: ['INACTIVE', 'TERMINATED'] } } as const;
 

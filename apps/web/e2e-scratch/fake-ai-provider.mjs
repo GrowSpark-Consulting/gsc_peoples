@@ -58,6 +58,19 @@ function complete(body) {
     const call = [...messages].reverse().find((m) => m.role === 'assistant' && m.tool_calls)?.tool_calls?.[0];
     return { content: `Answer from ${call?.function?.name ?? 'tool'}: ${lastTurn.content}` };
   }
+  const sys = messages.find((m) => m.role === 'system')?.content ?? '';
+  if (sys.includes('observation summaries')) {
+    try {
+      const payload = JSON.parse(question);
+      const sentences = (payload.observations ?? []).map((o) => ({
+        id: o.id,
+        text: `AI summary (${o.area}): ${Object.values(o.facts ?? {}).join(' / ')}.`,
+      }));
+      return { content: JSON.stringify({ sentences }) };
+    } catch {
+      return { content: '{"sentences":[]}' };
+    }
+  }
   if (question.includes('FORGE')) return { toolCall: ['get_absent_employees', {}] };
   if (body.tools) {
     const rule = TOOL_RULES.find(([re]) => re.test(question));

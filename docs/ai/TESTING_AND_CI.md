@@ -4,6 +4,20 @@ Date: 2026-12-03. All runs local on Windows 10, Node v24.19.0 (the repo asks for
 it), sequential, Vitest with `--maxWorkers=2` (this machine has little free commit memory). No test used a real
 provider key or contacted Groq, Supabase, Render or Vercel.
 
+## Sprint 4: Workforce Intelligence (`/dashboard/ai-insights`)
+
+Added unit, API, PostgreSQL integration, web component, and Playwright E2E coverage:
+- `apps/api/src/modules/insights/overview.insights.test.ts` (4 tests: reconstructed headcount with missing joining/exit dates, small-group suppression on `byDepartment`, `byStatus`, `byEmploymentType`)
+- `apps/api/src/modules/insights/attendance.insights.test.ts` (2 tests: accumulator totals, `rateChange`, `byDepartment` suppression, `self` scope)
+- `apps/api/src/modules/insights/leave.insights.test.ts` (2 tests: working-day counting, `approvedDaysChange`, pending age, `byType` and `pendingByDepartment` suppression)
+- `apps/api/src/modules/insights/onboarding.insights.test.ts` (2 tests: task totals, cohort on-time rate, `overdueByDepartment` suppression)
+- `apps/api/src/modules/insights/observations.insights.test.ts` (2 tests: deterministic candidates, suppression of small groups, no numbers in `insufficient`)
+- `apps/api/src/modules/insights/observations.ai.test.ts` (3 tests: fact-only validation, rejection of invented numbers and causal/prescriptive words)
+- `apps/api/src/modules/insights/insights.api.test.ts` (3 tests: RBAC/scope enforcement, range validation, 428 notice gate, fake provider wording & fallback)
+- `apps/api/src/modules/insights/insights.integration.test.ts` (real PostgreSQL + RLS + company isolation + suppression + AI wording)
+- `apps/web/src/modules/insights/insights-page.test.tsx` (2 tests: company view with suppressed rows + notice + rephrase; employee self view)
+- `apps/web/e2e-scratch/ai-insights.spec.ts` (Playwright E2E: HR view, suppression, observations, notice + AI wording, employee scope)
+
 ## 0. Sprint 3 final verification (2026-12-03)
 
 Final state of the branch (after small-group suppression, the usage lock fix and the leave-count fix). Local only,

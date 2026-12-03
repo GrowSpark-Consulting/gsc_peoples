@@ -15,3 +15,4 @@ export * from './identity-documents';
 export * from './notifications';
 export * from './dashboards';
 export * from './ai';
+export * from './insights';

@@ -7,12 +7,14 @@ import {
   aiFeedbackRequestSchema,
   aiNoticeAcknowledgeRequestSchema,
   aiUsageQuerySchema,
+  observationsRequestSchema,
   PERMISSIONS,
 } from '@gsc/contracts';
 import { requireAnyPermission, requirePermission } from '../../middleware/authorization/authorize';
 import { rateLimit } from '../../middleware/rate-limit';
 import { validate } from '../../middleware/validation/validate';
 import { logger } from '../../shared/utils/logger';
+import { ANY_INSIGHTS_PERMISSION } from '../insights/insights.scope';
 import { createAiController } from './ai.controller';
 import type { AiService } from './services/ai.service';
 
@@ -50,5 +52,14 @@ export function createAiRouter(service: AiService, options: { ratePerMinute: num
   router.get('/usage', requireAnyPermission(PERMISSIONS.AI_CHAT, PERMISSIONS.AI_USAGE_READ_ALL), validate({ query: aiUsageQuerySchema }), controller.usage);
   // Operational state for company administrators: provider state + this company's last-24h figures.
   router.get('/status', requirePermission(PERMISSIONS.AI_USAGE_READ_ALL), controller.status);
+  // Optional AI wording for deterministic workforce-intelligence observations.
+  router.post(
+    '/insights/observations',
+    requirePermission(PERMISSIONS.AI_CHAT),
+    requireAnyPermission(...ANY_INSIGHTS_PERMISSION),
+    chatLimiter,
+    validate({ body: observationsRequestSchema }),
+    controller.wordObservations,
+  );
   return router;
 }

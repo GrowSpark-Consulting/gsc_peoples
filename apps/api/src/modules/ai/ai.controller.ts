@@ -8,12 +8,14 @@ import {
   aiNoticeResponseSchema,
   aiStatusResponseSchema,
   aiUsageResponseSchema,
+  insightsObservationsResponseSchema,
   PERMISSIONS,
   type AiChatRequest,
   type AiFeedbackRequest,
   type AiConversationListQuery,
   type AiNoticeAcknowledgeRequest,
   type AiUsageQuery,
+  type ObservationPeriod,
 } from '@gsc/contracts';
 import { AppError, ForbiddenError, UnauthorizedError } from '../../shared/errors';
 import { AiError } from './ai.errors';
@@ -46,7 +48,7 @@ function withRetryAfter(res: Response, err: unknown): never {
   throw err;
 }
 
-type Handler = 'chat' | 'listConversations' | 'getConversation' | 'deleteConversation' | 'usage' | 'status' | 'noticeStatus' | 'acknowledgeNotice' | 'setFeedback' | 'clearFeedback';
+type Handler = 'chat' | 'listConversations' | 'getConversation' | 'deleteConversation' | 'usage' | 'status' | 'noticeStatus' | 'acknowledgeNotice' | 'setFeedback' | 'clearFeedback' | 'wordObservations';
 
 export function createAiController(service: AiService): Record<Handler, RequestHandler> {
   return {
@@ -109,6 +111,20 @@ export function createAiController(service: AiService): Record<Handler, RequestH
     clearFeedback: async (req, res) => {
       await service.clearFeedback(callerOf(req), String(req.params.messageId));
       res.status(204).end();
+    },
+
+    wordObservations: async (req, res) => {
+      const abort = new AbortController();
+      res.on('close', () => {
+        if (!res.writableEnded) abort.abort();
+      });
+      try {
+        const { period } = req.body as { period: ObservationPeriod };
+        const data = await service.wordObservations(callerOf(req), period, { signal: abort.signal });
+        send(res, insightsObservationsResponseSchema, { data });
+      } catch (err) {
+        withRetryAfter(res, err);
+      }
     },
   };
 }

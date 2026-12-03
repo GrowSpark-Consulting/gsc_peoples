@@ -47,6 +47,8 @@ import type { AiProvider } from './modules/ai/providers/ai-provider';
 import { createAiRepositories, type AiRepositories } from './modules/ai/repositories/ai.repositories';
 import { createAiService } from './modules/ai/services/ai.service';
 import { createToolRunner, type ToolRunner } from './modules/ai/tools/tool-runner';
+import { createInsightsRouter } from './modules/insights/insights.routes';
+import { createInsightsService } from './modules/insights/insights.service';
 import { API_PREFIX } from './shared/constants';
 
 /** Overridable collaborators. Production uses the defaults; tests inject in-memory fakes. */
@@ -183,9 +185,12 @@ export function createApp(deps: AppDependencies = {}): Express {
     api.use('/dashboard', tenant, createDashboardRouter(tenantPrisma, tenantRunner, { now: deps.clock }));
     api.use('/notifications', tenant, createNotificationsRouter(tenantPrisma));
   }
-  // AI assistant. Uses the tenant runner (company from the validated membership, RLS-bound), never raw Prisma.
-  // With AI disabled the router still serves history, deletion and usage; only chat answers 503.
+  // AI assistant & workforce intelligence. Both use the tenant runner (company from the validated membership, RLS-bound).
   const aiConfig: AiConfig = { ...aiConfigFromEnv(env), ...deps.aiConfig };
+  const insightsService = createInsightsService({ run: tenantRunner, now: deps.clock, minGroupSize: aiConfig.minGroupSize });
+  api.use('/insights', tenant, createInsightsRouter(insightsService));
+
+  // With AI disabled the router still serves history, deletion and usage; only chat answers 503.
   const aiProvider = deps.aiProvider !== undefined ? deps.aiProvider : createAiProviderFromEnv(env);
   const aiService = createAiService({
     repos: deps.aiRepositories ?? createAiRepositories(tenantRunner),
@@ -194,6 +199,7 @@ export function createApp(deps: AppDependencies = {}): Express {
     now: deps.clock,
     // HR data tools run through the tenant runner (RLS, read-only transaction). Used only when AI_HR_TOOLS_ENABLED.
     toolRunner: deps.aiToolRunner !== undefined ? deps.aiToolRunner : createToolRunner({ run: tenantRunner, now: deps.clock, minGroupSize: aiConfig.minGroupSize }),
+    insights: insightsService,
   });
   api.use('/ai', tenant, createAiRouter(aiService, { ratePerMinute: aiConfig.ratePerMinute, writeRatePerMinute: aiConfig.writeRatePerMinute }));
 

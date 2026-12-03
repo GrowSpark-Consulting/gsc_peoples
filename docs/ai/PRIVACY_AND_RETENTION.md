@@ -48,6 +48,23 @@ a 500-case property test that no hidden set below k is derivable) and `hr-tools.
 Residual: combining several questions over time (for example this week minus last week) or the user's own typed text
 can still narrow things down; suppression reduces, but does not remove, re-identification risk. Part of P8.
 
+### 1.2 Workforce intelligence (Sprint 4: `/api/v1/insights/*` and `POST /api/v1/ai/insights/observations`)
+
+- `/api/v1/insights/*` (`overview`, `attendance`, `leave`, `onboarding`, `observations`) runs purely on the server
+  without calling any external AI provider.
+- Scope is resolved independently per section from the caller's validated membership (`company > team > self`).
+  Employees never access `overview` or `observations`; managers never access `onboarding`.
+- Cross-group comparisons (`byDepartment`, `byStatus`, `byEmploymentType` in overview; `byDepartment` in attendance;
+  `byType` and `pendingByDepartment` in leave; `overdueByDepartment` in onboarding) pass server-side small-group
+  suppression (`protectRows` / `group-privacy.ts`, `AI_MIN_GROUP_SIZE` default 5). Hidden rows are returned as
+  `{ hidden: true, label }` with no counts, rates, or derived percentages.
+- Deterministic observations (`GET /api/v1/insights/observations`) are restricted to fixed completed periods
+  (`last_month`, `last_4_weeks`) and omit any candidate whose underlying population or count is suppressed.
+- Optional AI wording (`POST /api/v1/ai/insights/observations`) reuses the notice gate (428 `AI_NOTICE_REQUIRED`),
+  daily quota, and usage logging. Only observation IDs, kinds, areas, periods, and unsuppressed `facts` are sent to the
+  provider (never employee names, emails, IDs, or suppressed values). Every returned sentence is validated to reject
+  invented numbers, unknown IDs, and causal/prescriptive language, falling back to server wording. P8 remains **Pending**.
+
 Employee data is **not** used to train anything by this application. Whether the provider retains or uses request
 content is governed by the provider's terms, which have **not** been reviewed (section 5). The application does not
 claim to anonymise anything: users can type personal data, and the notice asks them not to.

@@ -30,6 +30,13 @@ All suites green on the final tree (`TESTING_AND_CI.md` section 0): full integra
 0 failed; browser 86/86 + HR data 11/11. Added small-group suppression (`AI_MIN_GROUP_SIZE`), fixed the usage
 `record()` lock race and the 50-row leave counts, fixed the two old browser test problems.
 
+## Done in Sprint 4 (`feat/sprint-4-workforce-intelligence`, based on `3407568`)
+
+- Contracts (`packages/contracts/src/insights.ts`): added small-group suppression (`insightGroupRowSchema`) to overview `byDepartment`, `byStatus`, `byEmploymentType` in addition to attendance, leave, onboarding, and observations.
+- Backend (`apps/api/src/modules/insights/`): `overview.insights.ts`, `attendance.insights.ts`, `leave.insights.ts`, `onboarding.insights.ts`, `observations.insights.ts`, `observations.ai.ts`, `insights.service.ts`, `insights.routes.ts`, mounted at `/api/v1/insights/*` and `POST /api/v1/ai/insights/observations` in `ai.routes.ts` / `ai.controller.ts` / `ai.service.ts`.
+- Web (`apps/web/src/modules/insights/`, `apps/web/src/app/(dashboard)/dashboard/ai-insights/page.tsx`, `apps/web/src/config/navigation.ts`): `/dashboard/ai-insights` page with date range controls, pure HTML/Tailwind metrics/bars (no chart dependency), suppressed-row rendering, deterministic observations, and optional AI rephrasing with inline privacy notice.
+- Tests: unit, API, PostgreSQL integration (`insights.integration.test.ts`), web unit (`insights-page.test.tsx`), and Playwright spec (`apps/web/e2e-scratch/ai-insights.spec.ts`).
+
 ## Next (only after commit approval)
 
 Sprint 4 `/dashboard/ai-insights`, Sprint 5 knowledge base (pgvector on Supabase unverified), Sprint 6 onboarding
