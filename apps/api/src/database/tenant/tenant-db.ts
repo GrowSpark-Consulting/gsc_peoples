@@ -30,6 +30,12 @@ const DELEGATES = {
   passwordResetToken: 'PasswordResetToken',
   invitationToken: 'InvitationToken',
   auditLog: 'AuditLog',
+  aiConversation: 'AiConversation',
+  aiMessage: 'AiMessage',
+  aiUsageLog: 'AiUsageLog',
+  aiUsageReservation: 'AiUsageReservation',
+  aiFeedback: 'AiFeedback',
+  aiNoticeAcknowledgement: 'AiNoticeAcknowledgement',
 } as const;
 
 type DelegateKey = keyof typeof DELEGATES;

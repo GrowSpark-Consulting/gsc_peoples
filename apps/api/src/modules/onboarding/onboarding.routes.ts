@@ -17,6 +17,7 @@ import { ForbiddenError, NotFoundError } from '../../shared/errors';
 import type { TenantDb, TenantRunner } from '../../database/tenant';
 import { recordAudit } from '../audit/audit';
 import { hrUserIds, notify, userIdForEmployee } from '../notifications/notify';
+import { onboardingProgress } from '../dashboard/workforce-metrics';
 
 export function createOnboardingRouter(prisma: PrismaClient, tenantRunner: TenantRunner): Router {
   const router = Router();
@@ -58,14 +59,7 @@ export function createOnboardingRouter(prisma: PrismaClient, tenantRunner: Tenan
     res.status(204).send();
   });
 
-  function progress(tasks: any[]) {
-    const total = tasks.length;
-    const completed = tasks.filter(t => t.completed).length;
-    const remaining = total - completed;
-    const percentage = total ? Math.round((completed / total) * 100) : 0;
-    const status = total === 0 || completed === 0 ? ('NOT_STARTED' as const) : completed === total ? ('COMPLETED' as const) : ('IN_PROGRESS' as const);
-    return { total, completed, remaining, percentage, status };
-  }
+  const progress = onboardingProgress;
 
   /** NOTIF-002: the assignee of a task is told (the employee, or HR for HR tasks). */
   async function notifyAssigned(db: TenantDb, actorUserId: string, task: { id: string; title: string; assigneeType: string; employeeId: string }) {

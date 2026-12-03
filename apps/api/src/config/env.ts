@@ -1,9 +1,16 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { config as loadEnv } from 'dotenv';
 import { z } from 'zod';
 
-// Repo-level .env is the single source of configuration. Real env vars win.
-loadEnv({ path: path.resolve(import.meta.dirname, '../../../../.env'), quiet: true });
+// Repo-level .env is the single source of configuration. Real env vars win (dotenv never overrides them).
+// The root is located from this module, never from process.cwd(): `src/config` (tsx, tests) sits four levels
+// below it, the tsup bundle `dist/` three. Only a directory holding pnpm-workspace.yaml counts as the root, so a
+// stray .env above the repository can never be picked up.
+const repoRoot = ['../../../..', '../../..']
+  .map((up) => path.resolve(import.meta.dirname, up))
+  .find((dir) => existsSync(path.join(dir, 'pnpm-workspace.yaml')));
+if (repoRoot) loadEnv({ path: path.join(repoRoot, '.env'), quiet: true });
 
 const emptyToUndefined = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
 const optionalString = z.preprocess(emptyToUndefined, z.string().optional());
@@ -116,6 +123,54 @@ const envSchema = z
     CENTRAL_AUTH_ISSUER: optionalString,
     CENTRAL_AUTH_AUDIENCE: optionalString,
     DEV_AUTH_COMPANY_ID: z.string().min(1).default('dev-company'),
+    /**
+     * AI assistant (AI PRD section 3.3). Off by default: with AI_ENABLED=false the chat endpoint answers 503
+     * AI_DISABLED while history, deletion and the rest of the API keep working. Turning it on requires GROQ_API_KEY.
+     */
+    AI_ENABLED: z.preprocess(emptyToUndefined, z.enum(['true', 'false']).default('false')).transform((v) => v === 'true'),
+    /**
+     * Which model provider serves the assistant. Only `groq` exists today; a private provider (e.g. Ollama) is added
+     * as a new value plus a provider implementation, without changing the AI service. Part of the privacy-notice
+     * version: changing it makes every user acknowledge the notice again.
+     */
+    AI_PROVIDER: z.preprocess(emptyToUndefined, z.enum(['groq']).default('groq')),
+    /**
+     * HR data tools (AI Sprint 3). Off by default. When on, the assistant may call server-side, permission-checked
+     * tools and AGGREGATE HR figures within the caller's own access (counts, department and leave-type names, the
+     * caller's own balances) are sent to the provider. Employee names and contact details never are. Part of the
+     * privacy-notice version: switching it re-asks every user. Requires company approval of external processing.
+     */
+    AI_HR_TOOLS_ENABLED: z.preprocess(emptyToUndefined, z.enum(['true', 'false']).default('false')).transform((v) => v === 'true'),
+    /**
+     * Smallest group the HR tools describe to the provider (k). Sensitive counts below it (for example 1 absent in a
+     * department) are suppressed before they leave the server; the user still sees exact figures under the answer.
+     * Server configuration only: the model cannot change it. 2-100, default 5.
+     */
+    AI_MIN_GROUP_SIZE: z.preprocess(emptyToUndefined, z.coerce.number().int().min(2).max(100).default(5)),
+    /**
+     * Days after a conversation's last message when the retention job (dist/purge-ai-conversations.js) deletes it.
+     * Empty = no automatic deletion (conversations are kept until the user deletes them). Shown in the privacy
+     * notice and part of its version. Set it ONLY once that job is actually scheduled: the notice promises it.
+     */
+    AI_CONVERSATION_RETENTION_DAYS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(3650).optional()),
+    /** Groq API key. SECRET: server-side only (hosting env secrets), never in the web app, never logged. */
+    GROQ_API_KEY: optionalString,
+    /** Groq model id (AI PRD: openai/gpt-oss-20b). */
+    GROQ_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).max(100).default('openai/gpt-oss-20b')),
+    /** OpenAI-compatible Groq endpoint. Must be https outside development and tests. */
+    GROQ_BASE_URL: z.preprocess(emptyToUndefined, z.url().default('https://api.groq.com/openai/v1')),
+    /** Upper bound on generated tokens per answer (reasoning included). */
+    AI_MAX_OUTPUT_TOKENS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(64).max(8192).default(1500)),
+    /** Whole-request deadline for one provider call, retries included. */
+    AI_REQUEST_TIMEOUT_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1000).max(120_000).default(20_000)),
+    /** Chat requests per user per UTC day (product budget, not a Groq limit). 0 blocks everyone. */
+    AI_DAILY_USER_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).max(100_000).default(30)),
+    /** Chat requests per company per UTC day. */
+    AI_DAILY_COMPANY_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).max(1_000_000).default(200)),
+    /** Chat requests per user per minute (burst limit on top of the daily allowance). */
+    AI_RATE_LIMIT_PER_MINUTE: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(1000).default(10)),
+    /** Other AI writes (feedback, notice, conversation delete) per user per minute. */
+    AI_WRITE_RATE_LIMIT_PER_MINUTE: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(10_000).default(60)),
     /** Explicit opt-in for the local development token adapter. Never allowed in production. */
     DEV_AUTH_ENABLED: z.preprocess(emptyToUndefined, z.enum(['true', 'false']).default('false')).transform((v) => v === 'true'),
   })
@@ -191,6 +246,25 @@ const envSchema = z
     }
     if (env.SUPABASE_IDENTITY_BUCKET === env.SUPABASE_STORAGE_BUCKET) {
       ctx.addIssue({ code: 'custom', path: ['SUPABASE_IDENTITY_BUCKET'], message: 'SUPABASE_IDENTITY_BUCKET must be a different bucket from SUPABASE_STORAGE_BUCKET' });
+    }
+    // With HR data tools one chat makes up to 3 provider calls (2 tool rounds + the answer), each with its own deadline.
+    // The worst case must stay inside the web proxy's origin wait (Vercel: 120 s), with margin for the queries.
+    if (env.AI_HR_TOOLS_ENABLED && env.AI_REQUEST_TIMEOUT_MS * 3 > 110_000) {
+      ctx.addIssue({ code: 'custom', path: ['AI_REQUEST_TIMEOUT_MS'], message: 'AI_REQUEST_TIMEOUT_MS must be at most 36666 when AI_HR_TOOLS_ENABLED=true' });
+    }
+    if (env.AI_ENABLED && !env.GROQ_API_KEY) {
+      ctx.addIssue({ code: 'custom', path: ['GROQ_API_KEY'], message: 'GROQ_API_KEY is required when AI_ENABLED=true' });
+    }
+    if (env.NODE_ENV === 'production' && !env.GROQ_BASE_URL.startsWith('https://')) {
+      ctx.addIssue({ code: 'custom', path: ['GROQ_BASE_URL'], message: 'GROQ_BASE_URL must be https when NODE_ENV=production' });
+    }
+    {
+      // The key travels only in the Authorization header: a URL with credentials or a query string would put a
+      // secret where proxies and logs record it. The message never echoes the value.
+      const u = URL.canParse(env.GROQ_BASE_URL) ? new URL(env.GROQ_BASE_URL) : null;
+      if (u && (u.username || u.password || u.search || u.hash)) {
+        ctx.addIssue({ code: 'custom', path: ['GROQ_BASE_URL'], message: 'GROQ_BASE_URL must not contain credentials, a query string or a fragment' });
+      }
     }
     if (env.DB_TARGET === 'supabase') {
       for (const k of ['SUPABASE_DATABASE_URL', 'SUPABASE_CA_CERT_PATH'] as const) {

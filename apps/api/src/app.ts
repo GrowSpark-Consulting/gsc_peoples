@@ -41,6 +41,12 @@ import { SessionAuthProvider } from './integrations/local-auth/session-provider'
 import { createMailer, type Mailer } from './integrations/mail';
 import { createInvitationService } from './modules/auth/invitations';
 import { healthRouter } from './modules/health/health.routes';
+import { aiConfigFromEnv, createAiProviderFromEnv, type AiConfig } from './modules/ai/ai.config';
+import { createAiRouter } from './modules/ai/ai.routes';
+import type { AiProvider } from './modules/ai/providers/ai-provider';
+import { createAiRepositories, type AiRepositories } from './modules/ai/repositories/ai.repositories';
+import { createAiService } from './modules/ai/services/ai.service';
+import { createToolRunner, type ToolRunner } from './modules/ai/tools/tool-runner';
 import { API_PREFIX } from './shared/constants';
 
 /** Overridable collaborators. Production uses the defaults; tests inject in-memory fakes. */
@@ -59,6 +65,14 @@ export interface AppDependencies {
   identityCipher?: IdentityCipher | null;
   /** Outbound email. Default: the driver selected by MAIL_DRIVER. */
   mailer?: Mailer;
+  /** AI model provider. Default: Groq from env when AI_ENABLED; `null` = AI off (chat answers 503 AI_DISABLED). */
+  aiProvider?: AiProvider | null;
+  /** AI settings override (tests). Default: from env. */
+  aiConfig?: Partial<AiConfig>;
+  /** AI persistence (tests use an in-memory store). Default: tenant-scoped Prisma repositories. */
+  aiRepositories?: AiRepositories;
+  /** HR data tool runner (tests). Default: the real tools over the tenant runner. */
+  aiToolRunner?: ToolRunner | null;
 }
 
 export function createApp(deps: AppDependencies = {}): Express {
@@ -169,6 +183,19 @@ export function createApp(deps: AppDependencies = {}): Express {
     api.use('/dashboard', tenant, createDashboardRouter(tenantPrisma, tenantRunner, { now: deps.clock }));
     api.use('/notifications', tenant, createNotificationsRouter(tenantPrisma));
   }
+  // AI assistant. Uses the tenant runner (company from the validated membership, RLS-bound), never raw Prisma.
+  // With AI disabled the router still serves history, deletion and usage; only chat answers 503.
+  const aiConfig: AiConfig = { ...aiConfigFromEnv(env), ...deps.aiConfig };
+  const aiProvider = deps.aiProvider !== undefined ? deps.aiProvider : createAiProviderFromEnv(env);
+  const aiService = createAiService({
+    repos: deps.aiRepositories ?? createAiRepositories(tenantRunner),
+    provider: aiProvider,
+    config: aiConfig,
+    now: deps.clock,
+    // HR data tools run through the tenant runner (RLS, read-only transaction). Used only when AI_HR_TOOLS_ENABLED.
+    toolRunner: deps.aiToolRunner !== undefined ? deps.aiToolRunner : createToolRunner({ run: tenantRunner, now: deps.clock, minGroupSize: aiConfig.minGroupSize }),
+  });
+  api.use('/ai', tenant, createAiRouter(aiService, { ratePerMinute: aiConfig.ratePerMinute, writeRatePerMinute: aiConfig.writeRatePerMinute }));
 
   app.use(API_PREFIX, api);
   app.use(notFoundHandler);

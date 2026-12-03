@@ -35,9 +35,19 @@ test.describe('document upload, preview, download (DOC-001, DOC-003)', () => {
     expect(download.suggestedFilename()).toBe('passport.pdf');
     expect(readFileSync((await download.path())!).equals(PDF)).toBe(true);
 
-    // preview: a new tab opens on an inline link
+    // preview: a new tab opens on an inline link. The tab's URL is not asserted: chrome-headless-shell has no PDF
+    // viewer, so it turns an inline PDF into a download and aborts the tab's navigation. What the server answers is
+    // asserted instead, which holds with or without a viewer.
+    const previewLink = page.waitForResponse((r) => /\/documents\/[^/]+\/download\?(.*&)?inline=true/.test(r.url()));
+    const fileResponse = page.context().waitForEvent('response', (r) => r.url().includes('/documents/local-file/'));
     const [popup] = await Promise.all([page.waitForEvent('popup'), row.getByRole('button', { name: 'Preview' }).click()]);
-    await popup.waitForURL(/\/documents\/local-file\//, { timeout: 20_000 });
+    const preview = ((await (await previewLink).json()) as { data: { url: string } }).data;
+    expect(preview.url).toContain('/documents/local-file/');
+    const file = await fileResponse;
+    expect(file.url()).toBe(preview.url);
+    expect(file.status()).toBe(200);
+    expect(file.headers()['content-type']).toContain('application/pdf');
+    expect(file.headers()['content-disposition']).toBe('inline; filename="passport.pdf"');
     await popup.close();
   });
 

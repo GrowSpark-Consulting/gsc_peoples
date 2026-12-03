@@ -79,6 +79,12 @@ export const PERMISSIONS = {
   NOTIFICATION_SELF: 'notification:self',
   AUDIT_READ: 'audit:read',
 
+  // AI assistant (AI PRD module 1). `ai:chat` lets a member use the assistant and read and delete their OWN
+  // conversations; it never widens what data the assistant can reach (every future data tool checks the caller's
+  // existing HR permissions). Company-wide AI usage figures are Super Admin only (AI PRD role table).
+  AI_CHAT: 'ai:chat',
+  AI_USAGE_READ_ALL: 'ai-usage:read:all',
+
   // Route-level permission names used by the attendance/leave/onboarding/documents/dashboard/
   // notification/organisation routes. They are NOT granted independently: LEGACY_PERMISSION_ALIASES
   // below derives them from the PRD section 5 permissions above, so there is one role matrix.
@@ -155,6 +161,7 @@ const EVERYONE: readonly Permission[] = [
   P.IDENTITY_DOCUMENT_READ_SELF,
   P.IDENTITY_DOCUMENT_WRITE_SELF,
   P.NOTIFICATION_SELF,
+  P.AI_CHAT,
 ];
 
 /**
@@ -239,6 +246,7 @@ const CANONICAL_ROLE_PERMISSIONS: Readonly<Record<RoleKey, readonly Permission[]
     P.IDENTITY_DOCUMENT_REVEAL,
     P.DASHBOARD_ADMIN,
     P.AUDIT_READ,
+    P.AI_USAGE_READ_ALL,
   ],
   HR_ADMIN: [
     ...EVERYONE,

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
@@ -21,6 +22,9 @@ const apiDir = path.resolve(__dirname, '../api');
 const apiUrl = `http://localhost:${API_PORT}/api/v1`;
 const SMTP_PORT = Number(process.env.E2E_SMTP_PORT ?? 4425);
 const MAIL_PORT = Number(process.env.E2E_MAIL_PORT ?? 4426);
+const FAKE_AI_PORT = Number(process.env.E2E_FAKE_AI_PORT ?? 4427);
+// Throwaway bearer token shared only by the local API and the local fake provider. Not a secret.
+const FAKE_AI_KEY = 'e2e-fake-ai-key-not-a-secret';
 
 // Throwaway AES-256 key for this test run's identity-document encryption. Generated, never stored or reused.
 const IDENTITY_KEY = randomBytes(32).toString('base64');
@@ -34,6 +38,8 @@ for (const u of [urls.DATABASE_URL, urls.DIRECT_URL]) {
 
 export default defineConfig({
   testDir: './e2e-scratch',
+  // HR data tools need the API started with AI_HR_TOOLS_ENABLED=true: playwright.scratch-ai-hr.config.ts runs it.
+  testIgnore: ['ai-hr-data.spec.ts'],
   globalSetup: './e2e-scratch/global-setup.ts',
   workers: 1, // one shared database
   fullyParallel: false,
@@ -61,6 +67,14 @@ export default defineConfig({
       env: { E2E_SMTP_PORT: String(SMTP_PORT), E2E_MAIL_PORT: String(MAIL_PORT) },
     },
     {
+      // Fake AI provider (OpenAI-compatible) on 127.0.0.1: the API's only model endpoint in this suite.
+      command: 'node e2e-scratch/fake-ai-provider.mjs',
+      url: `http://127.0.0.1:${FAKE_AI_PORT}/`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { E2E_FAKE_AI_PORT: String(FAKE_AI_PORT), E2E_FAKE_AI_KEY: FAKE_AI_KEY },
+    },
+    {
       command: 'node node_modules/tsx/dist/cli.mjs src/server.ts',
       cwd: apiDir,
       url: `${apiUrl}/health`,
@@ -72,6 +86,18 @@ export default defineConfig({
         API_PORT: String(API_PORT),
         CORS_ORIGINS: `http://localhost:${WEB_PORT}`,
         LOG_LEVEL: 'warn',
+        // The API also reads the repo-root .env, which may hold a real GROQ_API_KEY. Real env vars win over .env, so
+        // here the AI provider is the LOCAL fake (e2e-scratch/fake-ai-provider.mjs on 127.0.0.1) with a throwaway
+        // key: the real API path runs (notice gate, quotas, persistence) and nothing can reach Groq.
+        AI_ENABLED: 'true',
+        GROQ_API_KEY: FAKE_AI_KEY,
+        GROQ_BASE_URL: `http://127.0.0.1:${FAKE_AI_PORT}/v1`,
+        GROQ_MODEL: 'e2e-fake-model',
+        AI_REQUEST_TIMEOUT_MS: '10000',
+        AI_DAILY_USER_LIMIT: '1000',
+        AI_DAILY_COMPANY_LIMIT: '10000',
+        AI_RATE_LIMIT_PER_MINUTE: '1000',
+        AI_WRITE_RATE_LIMIT_PER_MINUTE: '1000',
         DATABASE_URL: urls.DATABASE_URL,
         DIRECT_URL: urls.DIRECT_URL,
         // one shared IP signs in dozens of times; the limiter itself is covered by unit tests
@@ -92,7 +118,11 @@ export default defineConfig({
       },
     },
     {
-      command: `node node_modules/next/dist/bin/next build && node node_modules/next/dist/bin/next start --port ${WEB_PORT}`,
+      // E2E_REUSE_BUILD=1 starts the existing .next-scratch build (only when one exists) instead of building again.
+      command:
+        process.env.E2E_REUSE_BUILD === '1' && fs.existsSync(path.resolve(__dirname, '.next-scratch/BUILD_ID'))
+          ? `node node_modules/next/dist/bin/next start --port ${WEB_PORT}`
+          : `node node_modules/next/dist/bin/next build && node node_modules/next/dist/bin/next start --port ${WEB_PORT}`,
       url: `http://localhost:${WEB_PORT}/api/health`,
       reuseExistingServer: false,
       timeout: 420_000,

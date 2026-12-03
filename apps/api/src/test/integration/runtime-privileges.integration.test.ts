@@ -48,13 +48,18 @@ describe('runtime role hr_app', () => {
     }
   });
 
-  it('cannot alter or delete audit history (audit_logs, employee_audit_logs are append-only)', async () => {
-    for (const t of ['audit_logs', 'employee_audit_logs']) {
+  it('cannot alter or delete audit history (audit_logs, employee_audit_logs, ai_usage_logs, ai_notice_acknowledgements are append-only)', async () => {
+    for (const t of ['audit_logs', 'employee_audit_logs', 'ai_usage_logs', 'ai_notice_acknowledgements']) {
       for (const priv of ['UPDATE', 'DELETE']) {
         expect((await owner.query(`select has_table_privilege('hr_app', $1, $2) as ok`, [`hr.${t}`, priv])).rows[0].ok, `${priv} on ${t}`).toBe(false);
       }
       expect((await owner.query(`select has_table_privilege('hr_app', $1, 'INSERT') as ok`, [`hr.${t}`])).rows[0].ok).toBe(true);
     }
+  });
+
+  it('allowance reservations (ai_usage_reservations) can be created, read and deleted but never updated', async () => {
+    const can = async (priv: string) => (await owner.query(`select has_table_privilege('hr_app', 'hr.ai_usage_reservations', $1) as ok`, [priv])).rows[0].ok as boolean;
+    expect({ select: await can('SELECT'), insert: await can('INSERT'), delete: await can('DELETE'), update: await can('UPDATE') }).toEqual({ select: true, insert: true, delete: true, update: false });
   });
 
   it('every tenant table has row-level security; only the identity tables do not', async () => {

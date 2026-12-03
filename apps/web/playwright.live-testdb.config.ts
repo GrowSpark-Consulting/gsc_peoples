@@ -66,6 +66,9 @@ export default defineConfig({
         API_PORT: String(API_PORT),
         CORS_ORIGINS: `http://localhost:${WEB_PORT}`,
         LOG_LEVEL: 'warn',
+        // The API also reads the repo-root .env, which may hold a real GROQ_API_KEY: browser suites never call the AI provider.
+        AI_ENABLED: 'false',
+        GROQ_API_KEY: '',
         // Overrides the development database for THIS server process only.
         DATABASE_URL: testDatabaseUrl,
         DIRECT_URL: testDirectUrl,

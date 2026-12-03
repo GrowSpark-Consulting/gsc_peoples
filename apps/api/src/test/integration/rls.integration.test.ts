@@ -106,6 +106,36 @@ const TABLES: Record<string, { company: string; insert: string; appendOnly?: boo
     company: '"companyId"',
     insert: `INSERT INTO hr.notifications (id,"companyId","userId",type,title,"updatedAt") VALUES ($1,$2,'u1','t','t',now())`,
   },
+  // --- tables added by 20261201090000_ai_foundation (conversations before messages: the seed inserts in this order) ---
+  ai_conversations: {
+    company: '"companyId"',
+    insert: `INSERT INTO hr.ai_conversations (id,"companyId","userId",title,"updatedAt") VALUES ($1,$2,'u1','t',now())`,
+  },
+  ai_messages: {
+    company: '"companyId"',
+    insert: `INSERT INTO hr.ai_messages (id,"companyId","conversationId",role,content) VALUES ($1,$2,'seed-ai_conversations-'||$2,'USER','hello')`,
+  },
+  ai_usage_logs: {
+    company: '"companyId"',
+    appendOnly: true,
+    insert: `INSERT INTO hr.ai_usage_logs (id,"companyId","userId",model,"requestType",status,"latencyMs") VALUES ($1,$2,'u1','m','chat','SUCCESS',5)`,
+  },
+  // --- tables added by 20261202090000_ai_feedback_notice (feedback after messages: it references the seeded message) ---
+  ai_feedback: {
+    company: '"companyId"',
+    insert: `INSERT INTO hr.ai_feedback (id,"companyId","userId","messageId",rating,"updatedAt") VALUES ($1,$2,'u1','seed-ai_messages-'||$2,'HELPFUL',now())`,
+  },
+  ai_notice_acknowledgements: {
+    company: '"companyId"',
+    appendOnly: true,
+    // unique (company, user, version): seed rows and test rows use different versions so they never collide
+    insert: `INSERT INTO hr.ai_notice_acknowledgements (id,"companyId","userId","noticeVersion") VALUES ($1,$2,'u1',CASE WHEN $1::text LIKE 'seed-%' THEN '2026-12-01' ELSE '2026-12-02' END)`,
+  },
+  // --- table added by 20261204090000_ai_usage_reservations (created and deleted, never updated) ---
+  ai_usage_reservations: {
+    company: '"companyId"',
+    insert: `INSERT INTO hr.ai_usage_reservations (id,"companyId","userId","requestType","expiresAt") VALUES ($1,$2,'u1','chat',now() + interval '1 hour')`,
+  },
 };
 const names = Object.keys(TABLES);
 /** A column and a valid value used to attempt UPDATEs on each table. */
@@ -129,6 +159,12 @@ const SET: Record<string, string> = {
   employee_documents: `"fileName" = 'hacked'`,
   employee_identity_documents: `"frontPath" = 'hacked'`,
   notifications: `title = 'hacked'`,
+  ai_conversations: `title = 'hacked'`,
+  ai_messages: `content = 'hacked'`,
+  ai_usage_logs: `model = 'hacked'`,
+  ai_feedback: `comment = 'hacked'`,
+  ai_notice_acknowledgements: `"noticeVersion" = '1999-01-01'`,
+  ai_usage_reservations: `"requestType" = 'hacked'`,
 };
 const HACKED: Record<string, string> = {
   companies: `name = 'hacked'`,
@@ -150,6 +186,12 @@ const HACKED: Record<string, string> = {
   employee_documents: `"fileName" = 'hacked'`,
   employee_identity_documents: `"frontPath" = 'hacked'`,
   notifications: `title = 'hacked'`,
+  ai_conversations: `title = 'hacked'`,
+  ai_messages: `content = 'hacked'`,
+  ai_usage_logs: `model = 'hacked'`,
+  ai_feedback: `comment = 'hacked'`,
+  ai_notice_acknowledgements: `"noticeVersion" = '1999-01-01'`,
+  ai_usage_reservations: `"requestType" = 'hacked'`,
 };
 
 beforeEach(async () => {
@@ -195,7 +237,7 @@ const appCount = async (t: string, where = 'true') =>
   (await app.query(`SELECT count(*)::int AS n FROM hr.${t} WHERE ${where}`)).rows[0].n as number;
 
 describe('catalog: what RLS is on, and who it applies to', () => {
-  it('RLS is enabled on exactly the covered tables (7 original + 11 from the P0 migration + identity documents), with the intended policies', async () => {
+  it('RLS is enabled on exactly the covered tables (7 original + 11 from the P0 migration + identity documents + 6 AI tables), with the intended policies', async () => {
     const on = (await admin.query(
       `SELECT relname FROM pg_class WHERE relnamespace='hr'::regnamespace AND relkind='r' AND relrowsecurity ORDER BY relname`,
     )).rows.map((r) => r.relname);
@@ -205,6 +247,14 @@ describe('catalog: what RLS is on, and who it applies to', () => {
       `SELECT tablename, policyname, cmd, permissive FROM pg_policies WHERE schemaname='hr' ORDER BY tablename, policyname`,
     )).rows.map((r) => `${r.tablename}:${r.policyname}:${r.cmd}:${r.permissive}`);
     expect(pol).toEqual([
+      'ai_conversations:ai_conversations_tenant_isolation:ALL:PERMISSIVE',
+      'ai_feedback:ai_feedback_tenant_isolation:ALL:PERMISSIVE',
+      'ai_messages:ai_messages_tenant_isolation:ALL:PERMISSIVE',
+      'ai_notice_acknowledgements:ai_notice_acknowledgements_tenant_insert:INSERT:PERMISSIVE',
+      'ai_notice_acknowledgements:ai_notice_acknowledgements_tenant_select:SELECT:PERMISSIVE',
+      'ai_usage_logs:ai_usage_logs_tenant_insert:INSERT:PERMISSIVE',
+      'ai_usage_logs:ai_usage_logs_tenant_select:SELECT:PERMISSIVE',
+      'ai_usage_reservations:ai_usage_reservations_tenant_isolation:ALL:PERMISSIVE',
       'attendance_corrections:attendance_corrections_tenant_isolation:ALL:PERMISSIVE',
       'attendance_records:attendance_records_tenant_isolation:ALL:PERMISSIVE',
       'audit_logs:audit_logs_tenant_insert:INSERT:PERMISSIVE',
@@ -372,7 +422,7 @@ describe('companies: read and update own row only', () => {
 });
 
 describe('audit tables are append-only for the runtime role', () => {
-  for (const t of ['audit_logs', 'employee_audit_logs']) {
+  for (const t of ['audit_logs', 'employee_audit_logs', 'ai_usage_logs', 'ai_notice_acknowledgements']) {
     it(`${t}: insert and read own company only; update and delete change nothing`, async () => {
       await asTenant('c1', async () => {
         await app.query(TABLES[t]!.insert, [`mine-${t}`, 'c1']);

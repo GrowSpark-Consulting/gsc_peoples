@@ -92,6 +92,25 @@ enum LeaveHalfSession {
   SECOND_HALF
 }
 
+enum AiMessageRole {
+  USER
+  ASSISTANT
+}
+
+enum AiFeedbackRating {
+  HELPFUL
+  NOT_HELPFUL
+}
+
+enum AiUsageStatus {
+  SUCCESS
+  PROVIDER_ERROR
+  RATE_LIMITED
+  TIMEOUT
+  BAD_RESPONSE
+  CANCELLED
+}
+
 enum DocumentCategory {
   ID_PROOF
   CONTRACT
@@ -137,6 +156,12 @@ model Company {
   passwordResets         PasswordResetToken[]
   invitations            InvitationToken[]
   auditLogs              AuditLog[]
+  aiConversations        AiConversation[]
+  aiMessages             AiMessage[]
+  aiUsageLogs            AiUsageLog[]
+  aiUsageReservations    AiUsageReservation[]
+  aiFeedback             AiFeedback[]
+  aiNoticeAcks           AiNoticeAcknowledgement[]
 
   @@map("companies")
 }
@@ -164,6 +189,11 @@ model User {
   notifications   Notification[]
   attendanceReviews AttendanceCorrection[] @relation("AttendanceCorrectionReviewer")
   leaveApprovals    LeaveRequest[]         @relation("LeaveRequestApprover")
+  aiConversations   AiConversation[]
+  aiUsageLogs       AiUsageLog[]
+  aiUsageReservations AiUsageReservation[]
+  aiFeedback        AiFeedback[]
+  aiNoticeAcks      AiNoticeAcknowledgement[]
 
   @@unique([email])
   @@index([email])
@@ -695,4 +725,126 @@ model AuditLog {
   @@index([companyId, entity, entityId, createdAt])
   @@index([companyId, createdAt])
   @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// AI Intelligence (AI PRD section 6). Additive: no existing table changes. Every table is company-owned
+// (`companyId` + composite FKs + RLS), including messages, which the PRD lists without `company_id`: the tenant
+// layer refuses models without one, and the composite FK makes a cross-company message impossible.
+// Conversations are PRIVATE to their author: every query filters by `userId` as well (app layer).
+// ---------------------------------------------------------------------------------------------------------------
+
+model AiConversation {
+  id        String   @id @default(uuid())
+  companyId String
+  userId    String
+  title     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company  Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AiMessage[]
+
+  @@unique([companyId, id])
+  @@index([companyId, userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String        @id @default(uuid())
+  companyId      String
+  conversationId String
+  role           AiMessageRole
+  content        String
+  // Provider model id that produced an ASSISTANT message; null for USER messages.
+  model          String?
+  // { inputTokens, outputTokens } as reported by the provider; null when not reported.
+  tokenUsage     Json?
+  metadata       Json?
+  createdAt      DateTime      @default(now())
+
+  company      Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  conversation AiConversation @relation(fields: [companyId, conversationId], references: [companyId, id], onDelete: Cascade, onUpdate: Restrict)
+  feedback     AiFeedback[]
+
+  @@unique([companyId, id])
+  @@index([companyId, conversationId, createdAt])
+  @@map("ai_messages")
+}
+
+// Append-only metering: no prompt or answer text. Survives conversation deletion by design.
+model AiUsageLog {
+  id           String        @id @default(uuid())
+  companyId    String
+  userId       String?
+  model        String
+  requestType  String
+  inputTokens  Int           @default(0)
+  outputTokens Int           @default(0)
+  status       AiUsageStatus
+  latencyMs    Int
+  createdAt    DateTime      @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
+  @@index([companyId, userId, createdAt])
+  @@map("ai_usage_logs")
+}
+
+// Migration 20261204090000_ai_usage_reservations. Requests that passed the daily-allowance check and are waiting for
+// the provider; counted by every API instance under a per-company advisory lock, deleted with the usage row write.
+model AiUsageReservation {
+  id          String   @id @default(uuid())
+  companyId   String
+  userId      String
+  requestType String
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, expiresAt])
+  @@index([companyId, userId])
+  @@map("ai_usage_reservations")
+}
+
+// Sprint 2 (migration 20261202090000_ai_feedback_notice). One rating per ASSISTANT message by the conversation's
+// owner (ownership enforced by the API). Deleted with its message.
+model AiFeedback {
+  id        String           @id @default(uuid())
+  companyId String
+  userId    String
+  messageId String
+  rating    AiFeedbackRating
+  // Optional free text (1-1000). Never sent to the AI provider.
+  comment   String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message AiMessage @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([companyId, messageId, userId])
+  @@index([companyId, createdAt])
+  @@map("ai_feedback")
+}
+
+// Append-only: that a user acknowledged a version of the AI privacy notice. Not company approval.
+model AiNoticeAcknowledgement {
+  id             String   @id @default(uuid())
+  companyId      String
+  userId         String
+  noticeVersion  String
+  acknowledgedAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, userId, noticeVersion])
+  @@map("ai_notice_acknowledgements")
 }
