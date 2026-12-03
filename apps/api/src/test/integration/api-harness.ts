@@ -50,7 +50,7 @@ export class Harness {
     this.sessions[who] = { cookie: `gsc_session=${encodeURIComponent(c.gsc_session!)}; gsc_csrf=${encodeURIComponent(c.gsc_csrf!)}`, csrf: c.gsc_csrf! };
   }
 
-  api(who: string, method: 'get' | 'post' | 'patch' | 'delete', url: string, body?: unknown) {
+  api(who: string, method: 'get' | 'post' | 'put' | 'patch' | 'delete', url: string, body?: unknown) {
     const s = this.sessions[who]!;
     let req = (request(this.app) as any)[method](`/api/v1${url}`).set('cookie', s.cookie);
     if (method !== 'get') req = req.set('x-csrf-token', s.csrf);

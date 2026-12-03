@@ -17,6 +17,9 @@ export default defineConfig({
       DB_TARGET: 'local',
       DOCUMENT_STORAGE_DRIVER: 'local',
       MAIL_DRIVER: 'disabled',
+      // Never reach the real AI provider from a test: AI tests inject a fake provider explicitly.
+      AI_ENABLED: 'false',
+      GROQ_API_KEY: '',
     },
   },
 });

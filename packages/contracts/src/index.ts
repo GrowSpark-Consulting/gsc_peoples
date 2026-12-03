@@ -14,3 +14,4 @@ export * from './documents';
 export * from './identity-documents';
 export * from './notifications';
 export * from './dashboards';
+export * from './ai';

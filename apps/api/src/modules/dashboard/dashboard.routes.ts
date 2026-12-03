@@ -4,9 +4,11 @@ import type { PrismaClient } from '../../database/generated/client';
 import type { TenantDb, TenantRunner } from '../../database/tenant';
 import { requireAnyPermission } from '../../middleware/authorization/authorize';
 import { NotFoundError } from '../../shared/errors';
-import { WORKING_STATUSES, companyDay, companyMinutes, deriveOverviewStatus, toDateOnly, type OverviewStatus } from '../attendance/attendance.rules';
+import { toDateOnly } from '../attendance/attendance.rules';
+import type { CompanyCalendar } from '../attendance/month';
 import { resolveTeamEmployeeIds } from '../authorization/team-scope';
 import { availableDays } from '../leave/leave.rules';
+import { NOT_INACTIVE, companyPendingLeaveWhere, countToday, loadCalendar, managerPendingLeaveWhere, todayStatuses, workingWhere } from './workforce-metrics';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the tenant facade returns untyped rows */
 
@@ -20,51 +22,8 @@ export function createDashboardRouter(_prisma: PrismaClient, tenantRunner: Tenan
   const clock = options.now ?? (() => new Date());
   const ctx = (req: Request) => ({ companyId: req.user!.companyId });
 
-  async function calendarOf(db: TenantDb) {
-    const c = await db.company.findFirst({ select: { timezone: true, workingDays: true, workEndTime: true } });
-    const now = clock();
-    return {
-      workingDays: (c?.workingDays as number[] | undefined) ?? [1, 2, 3, 4, 5],
-      workEndTime: (c?.workEndTime as string | undefined) ?? '18:00',
-      today: companyDay(now, c?.timezone),
-      localMinutes: companyMinutes(now, c?.timezone),
-    };
-  }
-
-  /** Today's attendance state of the given working employees, counted per status. */
-  async function todayCounts(db: TenantDb, calendar: Awaited<ReturnType<typeof calendarOf>>, ids: string[]) {
-    const { today } = calendar;
-    const [records, leaves, holiday] = await Promise.all([
-      db.attendanceRecord.findMany({ where: { date: today, employeeId: { in: ids } }, select: { employeeId: true, checkInAt: true, checkOutAt: true } }),
-      db.leaveRequest.findMany({ where: { employeeId: { in: ids }, status: 'APPROVED', dayType: 'FULL_DAY', startDate: { lte: today }, endDate: { gte: today } }, select: { employeeId: true } }),
-      db.holiday.findFirst({ where: { date: today, isActive: true }, select: { id: true } }),
-    ]);
-    const recordBy = new Map<string, any>((records as any[]).map((r) => [r.employeeId, r]));
-    const onLeave = new Set((leaves as { employeeId: string }[]).map((l) => l.employeeId));
-    const counts: Record<OverviewStatus, number> = { PRESENT: 0, ABSENT: 0, ON_LEAVE: 0, HOLIDAY: 0, WEEKEND: 0, NOT_YET_IN: 0, MISSING_CHECKOUT: 0 };
-    for (const id of ids) {
-      const rec = recordBy.get(id);
-      counts[
-        deriveOverviewStatus({
-          date: today,
-          today,
-          localMinutes: calendar.localMinutes,
-          workingDays: calendar.workingDays,
-          workEndTime: calendar.workEndTime,
-          isHoliday: Boolean(holiday),
-          onFullDayLeave: onLeave.has(id),
-          checkInAt: rec?.checkInAt ?? null,
-          checkOutAt: rec?.checkOutAt ?? null,
-        })
-      ] += 1;
-    }
-    return { present: counts.PRESENT + counts.MISSING_CHECKOUT, absent: counts.ABSENT, notYetIn: counts.NOT_YET_IN, onLeave: counts.ON_LEAVE };
-  }
-
-  /** People expected at work who had joined by today. */
-  const workingWhere = (today: Date) => ({
-    AND: [{ status: { in: [...WORKING_STATUSES] } }, { OR: [{ joiningDate: null }, { joiningDate: { lte: today } }] }],
-  });
+  const calendarOf = (db: TenantDb) => loadCalendar(db, clock());
+  const todayCounts = async (db: TenantDb, calendar: CompanyCalendar, ids: string[]) => countToday(await todayStatuses(db, calendar, ids));
 
   router.get('/hr', requireAnyPermission(PERMISSIONS.DASHBOARD_READ_ALL), async (req, res) => {
     const data = await run(ctx(req), async (db) => {
@@ -73,10 +32,10 @@ export function createDashboardRouter(_prisma: PrismaClient, tenantRunner: Tenan
       const since = new Date(today.getTime() - 30 * 86_400_000);
       const [totalEmployees, working, pendingLeaves, pendingCorrections, joiners, activity] = await Promise.all([
         // EMP-006: Inactive people are excluded from counts.
-        db.employee.count({ where: { status: { notIn: ['INACTIVE', 'TERMINATED'] } } }),
+        db.employee.count({ where: NOT_INACTIVE }),
         db.employee.findMany({ where: workingWhere(today), select: { id: true } }),
         // The caller's own requests are not theirs to approve.
-        db.leaveRequest.count({ where: { status: 'PENDING', ...(req.user!.employeeId ? { employeeId: { not: req.user!.employeeId } } : {}) } }),
+        db.leaveRequest.count({ where: companyPendingLeaveWhere(req.user!.employeeId ?? null) }),
         db.attendanceCorrection.count({ where: { status: 'PENDING', ...(req.user!.employeeId ? { employeeId: { not: req.user!.employeeId } } : {}) } }),
         db.employee.findMany({
           where: { status: { notIn: ['INACTIVE', 'TERMINATED'] }, joiningDate: { gte: since, lte: today } },
@@ -115,16 +74,10 @@ export function createDashboardRouter(_prisma: PrismaClient, tenantRunner: Tenan
         db.employee.count({ where: { id: { in: teamIds }, status: { notIn: ['INACTIVE', 'TERMINATED'] } } }),
         db.employee.findMany({ where: { AND: [{ id: { in: teamIds } }, workingWhere(today)] }, select: { id: true } }),
       ]);
-      const below = teamIds.length ? await db.companyMembership.findMany({ where: { employeeId: { in: teamIds } }, select: { userId: true } }) : [];
+      const pendingWhere = await managerPendingLeaveWhere(db, { userId: req.user!.userId, employeeId }, teamIds);
       const [pendingLeaves, pendingCorrections, upcoming] = await Promise.all([
         // The same routing as the approval queue.
-        db.leaveRequest.count({
-          where: {
-            status: 'PENDING',
-            employeeId: { not: employeeId },
-            OR: [{ originalApproverUserId: req.user!.userId }, { AND: [{ employeeId: { in: teamIds } }, { originalApproverUserId: { in: (below as { userId: string }[]).map((m) => m.userId) } }] }],
-          },
-        }),
+        db.leaveRequest.count({ where: pendingWhere }),
         db.attendanceCorrection.count({ where: { status: 'PENDING', employeeId: { in: teamIds } } }),
         db.leaveRequest.findMany({
           where: { employeeId: { in: teamIds }, status: { in: ['APPROVED', 'PENDING'] }, endDate: { gte: today } },

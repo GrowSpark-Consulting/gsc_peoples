@@ -1,0 +1,90 @@
+# Continuous integration for the GSC Peoples monorepo (docs/ai/TESTING_AND_CI.md).
+#
+# - No secrets are used or needed. Database passwords below are throwaway values for a disposable CI container.
+# - No job can reach an AI provider: AI_ENABLED is false everywhere, GROQ_API_KEY is empty, and the unit and integration
+#   Vitest configs pin both again. AI behaviour is tested with in-process fakes only.
+# - No job deploys, migrates a hosted database or talks to Supabase/Render/Vercel.
+# - The full Playwright suites are NOT run here (they need ~20 minutes, a mail catcher and a scratch database per run);
+#   run them locally as described in docs/ai/TESTING_AND_CI.md.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AI_ENABLED: 'false'
+  GROQ_API_KEY: ''
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  checks:
+    name: Lint, typecheck, unit tests, builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client (no database needed)
+        run: pnpm --filter @gsc/api db:generate
+      - run: pnpm -r lint
+      - run: pnpm -r typecheck
+      - name: Unit tests (contracts, shared, API, web)
+        run: pnpm -r test
+      - name: Build API
+        run: pnpm --filter @gsc/api build
+      - name: Build web
+        run: pnpm --filter @gsc/web build
+        env:
+          # Same-origin deployment shape; no real backend is contacted at build time.
+          NEXT_PUBLIC_API_URL: /api/v1
+
+  integration:
+    name: API integration tests (PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-postgres-throwaway
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: ci-postgres-throwaway
+      # The suite derives a scratch database (hr_itest*) from these URLs, creates it, applies every migration and drops it.
+      DATABASE_URL: postgresql://hr_app:ci-app-throwaway@localhost:5432/hr_db?schema=hr
+      DIRECT_URL: postgresql://hr_migrator:ci-migrator-throwaway@localhost:5432/hr_db?schema=hr
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @gsc/api db:generate
+      - name: Create roles and the base database (same script as local development)
+        run: psql -v ON_ERROR_STOP=1 -v migrator_pw=ci-migrator-throwaway -v app_pw=ci-app-throwaway -v reset=false -f scripts/db/setup-local-db.sql
+      - name: Integration tests
+        run: pnpm --filter @gsc/api test:integration

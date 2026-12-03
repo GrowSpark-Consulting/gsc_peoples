@@ -69,7 +69,8 @@ test.describe('departments, designations, hiring, invitation and onboarding (ORG
     await replay.getByLabel('Password', { exact: true }).fill('Another-Pass-2026!');
     await replay.getByLabel('Confirm password').fill('Another-Pass-2026!');
     await replay.getByRole('button', { name: 'Activate account' }).click();
-    await expect(replay.getByRole('alert')).toContainText(/invalid|expired|already been used/i);
+    // Next.js renders an empty role="alert" route announcer on every page; match the page's own alert by its text.
+    await expect(replay.getByRole('alert').filter({ hasText: /invalid|expired|already been used/i })).toBeVisible();
 
     await hr.goto('/onboarding');
     const row = hr.locator('tr', { hasText: 'Nina Joiner' });

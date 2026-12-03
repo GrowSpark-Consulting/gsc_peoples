@@ -177,3 +177,16 @@ describe('identity document permissions', () => {
     }
   });
 });
+
+describe('AI assistant permissions (AI PRD module 1 role table)', () => {
+  it('every role may use the assistant; only Super Admin sees company-wide AI usage', () => {
+    for (const r of ['SUPER_ADMIN', 'HR_ADMIN', 'MANAGER', 'EMPLOYEE'] as const) {
+      expect(permissionsForRole(r), r).toContain(PERMISSIONS.AI_CHAT);
+    }
+    expect(permissionsForRole('SUPER_ADMIN')).toContain(PERMISSIONS.AI_USAGE_READ_ALL);
+    for (const r of ['HR_ADMIN', 'MANAGER', 'EMPLOYEE'] as const) {
+      expect(permissionsForRole(r), r).not.toContain(PERMISSIONS.AI_USAGE_READ_ALL);
+    }
+    expect(permissionsForRole('ROOT')).not.toContain(PERMISSIONS.AI_CHAT);
+  });
+});

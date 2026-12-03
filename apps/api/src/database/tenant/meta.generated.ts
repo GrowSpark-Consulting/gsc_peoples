@@ -96,6 +96,30 @@ export const tenantMeta: TenantMeta = {
       "auditLogs": {
         "target": "AuditLog",
         "list": true
+      },
+      "aiConversations": {
+        "target": "AiConversation",
+        "list": true
+      },
+      "aiMessages": {
+        "target": "AiMessage",
+        "list": true
+      },
+      "aiUsageLogs": {
+        "target": "AiUsageLog",
+        "list": true
+      },
+      "aiUsageReservations": {
+        "target": "AiUsageReservation",
+        "list": true
+      },
+      "aiFeedback": {
+        "target": "AiFeedback",
+        "list": true
+      },
+      "aiNoticeAcks": {
+        "target": "AiNoticeAcknowledgement",
+        "list": true
       }
     }
   },
@@ -136,6 +160,26 @@ export const tenantMeta: TenantMeta = {
       },
       "leaveApprovals": {
         "target": "LeaveRequest",
+        "list": true
+      },
+      "aiConversations": {
+        "target": "AiConversation",
+        "list": true
+      },
+      "aiUsageLogs": {
+        "target": "AiUsageLog",
+        "list": true
+      },
+      "aiUsageReservations": {
+        "target": "AiUsageReservation",
+        "list": true
+      },
+      "aiFeedback": {
+        "target": "AiFeedback",
+        "list": true
+      },
+      "aiNoticeAcks": {
+        "target": "AiNoticeAcknowledgement",
         "list": true
       }
     }
@@ -514,6 +558,96 @@ export const tenantMeta: TenantMeta = {
         "list": false
       },
       "actor": {
+        "target": "User",
+        "list": false
+      }
+    }
+  },
+  "AiConversation": {
+    "hasCompanyId": true,
+    "relations": {
+      "company": {
+        "target": "Company",
+        "list": false
+      },
+      "user": {
+        "target": "User",
+        "list": false
+      },
+      "messages": {
+        "target": "AiMessage",
+        "list": true
+      }
+    }
+  },
+  "AiMessage": {
+    "hasCompanyId": true,
+    "relations": {
+      "company": {
+        "target": "Company",
+        "list": false
+      },
+      "conversation": {
+        "target": "AiConversation",
+        "list": false
+      },
+      "feedback": {
+        "target": "AiFeedback",
+        "list": true
+      }
+    }
+  },
+  "AiUsageLog": {
+    "hasCompanyId": true,
+    "relations": {
+      "company": {
+        "target": "Company",
+        "list": false
+      },
+      "user": {
+        "target": "User",
+        "list": false
+      }
+    }
+  },
+  "AiUsageReservation": {
+    "hasCompanyId": true,
+    "relations": {
+      "company": {
+        "target": "Company",
+        "list": false
+      },
+      "user": {
+        "target": "User",
+        "list": false
+      }
+    }
+  },
+  "AiFeedback": {
+    "hasCompanyId": true,
+    "relations": {
+      "company": {
+        "target": "Company",
+        "list": false
+      },
+      "user": {
+        "target": "User",
+        "list": false
+      },
+      "message": {
+        "target": "AiMessage",
+        "list": false
+      }
+    }
+  },
+  "AiNoticeAcknowledgement": {
+    "hasCompanyId": true,
+    "relations": {
+      "company": {
+        "target": "Company",
+        "list": false
+      },
+      "user": {
         "target": "User",
         "list": false
       }

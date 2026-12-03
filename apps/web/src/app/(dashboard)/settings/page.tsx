@@ -29,6 +29,7 @@ import { apiRequest, describeApiError, isForbidden } from '@/lib/api-client';
 import { useAsyncData } from '@/modules/employees/hooks/use-async-data';
 import { listEmployeesForInvite } from '@/modules/settings/api';
 import { formatTimestamp } from '@/modules/employees/format';
+import { AiStatusSection } from '@/modules/ai/components/ai-status-section';
 import { AuditLogSection } from '@/modules/settings/audit-log-section';
 
 type FeedbackArea = 'company' | 'users';
@@ -52,6 +53,7 @@ export default function SettingsPage() {
   const canEditCompany = can(PERMISSIONS.SETTINGS_WRITE);
   const canAssignRoles = can(PERMISSIONS.USER_ROLE_MANAGE);
   const canReadAudit = can(PERMISSIONS.AUDIT_READ);
+  const canReadAiStatus = can(PERMISSIONS.AI_USAGE_READ_ALL);
   const canReadSettings = can(PERMISSIONS.SETTINGS_READ);
   // Employees who do not have a login yet can be invited; choosing one links the account to the record.
   const canReadUsers = can(PERMISSIONS.USER_ACCOUNT_READ);
@@ -403,6 +405,8 @@ export default function SettingsPage() {
           </Table>
         </div>
       </SettingsCard>
+
+      {canReadAiStatus ? <AiStatusSection /> : null}
 
       {canReadAudit ? (
         <AuditLogSection users={users.map((u) => ({ id: String(u.userId), label: String(u.name ?? u.email ?? u.userId) }))} />

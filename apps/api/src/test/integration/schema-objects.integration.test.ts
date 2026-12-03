@@ -40,12 +40,22 @@ const q = async <T extends object>(sql: string, params: unknown[] = []) =>
   (await admin.query<T>(sql, params)).rows;
 
 describe('pg_constraint: CHECK constraints', () => {
-  it('exactly the expected CHECK constraints exist (9 original + 8 from the P0 migration + 8 for identity documents), validated, with the intended expressions', async () => {
+  it('exactly the expected CHECK constraints exist (9 original + 8 from the P0 migration + 8 for identity documents + 5 for AI + 2 for AI feedback/notice + 2 for AI reservations + 1 for AI answer metadata), validated, with the intended expressions', async () => {
     const rows = await q<{ conrelid: string; conname: string; def: string; convalidated: boolean }>(
       `SELECT ${qualified('conrelid')} AS conrelid, conname, pg_get_constraintdef(oid) AS def, convalidated
        FROM pg_constraint WHERE connamespace = 'hr'::regnamespace AND contype = 'c' ORDER BY conname`,
     );
     expect(rows.map((r) => r.conname)).toEqual([
+      'ai_conversations_title_length',
+      'ai_feedback_comment_length',
+      'ai_messages_content_length',
+      'ai_messages_metadata_size',
+      'ai_notice_acknowledgements_version_format',
+      'ai_usage_logs_latency_non_negative',
+      'ai_usage_logs_request_type',
+      'ai_usage_logs_tokens_non_negative',
+      'ai_usage_reservations_expiry_after_creation',
+      'ai_usage_reservations_request_type_length',
       'attendance_corrections_out_after_in',
       'attendance_records_out_after_in',
       'companies_timezone_not_blank',
@@ -82,6 +92,8 @@ describe('pg_constraint: CHECK constraints', () => {
       /"workEmail" = lower\(btrim\("workEmail"\)\)/,
     );
     expect(def.users_email_normalized).toMatch(/email = lower\(btrim\(email\)\)/);
+    expect(def.ai_messages_metadata_size).toMatch(/metadata IS NULL.*jsonb_typeof\(metadata\) = 'object'.*65536/s);
+    expect(def.ai_notice_acknowledgements_version_format).toContain(String.raw`(\.hr)?`);
     expect(
       rows
         .filter((r) => r.conname.startsWith('employees_'))
