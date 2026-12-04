@@ -1,12 +1,13 @@
 'use client';
 
+import { publicEnv } from '@/config/env';
 import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { resetSessionCache } from '@/hooks/use-session';
 import { safeNextPath } from '@/lib/safe-next';
 import { AuthError, AuthHeading, AuthShell, authButtonClass, authFieldClass, authLabelClass } from '@/components/layout/auth-shell';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+const API = publicEnv.apiUrl;
 
 const subscribeNever = () => () => {};
 

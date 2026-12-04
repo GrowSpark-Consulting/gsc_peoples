@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { PERMISSIONS, type AiCard } from '@gsc/contracts';
 import type { TenantDb } from '../../../database/tenant';
-import { WORKING_STATUSES, daysBetween, isoWeekday, toDateOnly } from '../../attendance/attendance.rules';
+import { daysBetween, isoWeekday, toDateOnly } from '../../attendance/attendance.rules';
 import { monthDays, summarize, type AttendanceSummary, type CompanyCalendar } from '../../attendance/month';
 import {
   NOT_INACTIVE,

@@ -1,5 +1,7 @@
 # Vercel deployment guide: web app
 
+> **Current status (2026-12-04):** the live deployment and its verified configuration are documented in [docs/production/](../production/PRODUCTION_READINESS_AUDIT.md). Where this file disagrees with `docs/production/`, follow `docs/production/`.
+
 Date: 2026-11-25. **Nothing has been created or deployed.** Supersedes `docs/deployment/vercel-frontend-setup.md`.
 
 Two deployment topologies are supported. **Same-origin** (recommended, no domain purchase needed) and

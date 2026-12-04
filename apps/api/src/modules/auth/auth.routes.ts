@@ -9,6 +9,7 @@ import { UnauthorizedError, ValidationError } from '../../shared/errors';
 import { logger } from '../../shared/utils/logger';
 import { decodeCookieValue } from '../../middleware/auth/cookie-value';
 import { hrUserIds, notify } from '../notifications/notify';
+import { createLoginAttemptLimiter } from './login-attempts';
 import { hashPassword, hashPasswordAsync, secureToken, tokenHashAsync, verifyPasswordAsync } from './password';
 
 const loginSchema = z.object({ email: z.email(), password: z.string().min(8).max(128), companyId: z.string().uuid().optional(), roleKey: z.enum(['SUPER_ADMIN', 'HR_ADMIN', 'MANAGER', 'EMPLOYEE']).optional() });
@@ -17,47 +18,11 @@ const resetSchema = z.object({ token: z.string().min(32).max(256), password: z.s
 const invitationSchema = z.object({ token: z.string().min(32).max(256), password: z.string().min(10).max(128), name: z.string().trim().min(1).max(200).optional() });
 
 /**
- * PRD section 5: 5 failed logins per 15 minutes per client IP + normalized email. Process-local: one API instance is
- * the supported topology.
- *
- * Only a credential decision counts. An attempt is reserved synchronously before any database work, so concurrent
- * requests cannot all slip past the limit while their password checks are in flight. The reservation is then kept
- * when the credentials were wrong, cleared when they were right, and given back when the request ended without a
- * credential decision (database unavailable, timeout, or any other server error): an outage must not lock out
- * legitimate users who retry.
+ * PRD section 5: 5 failed logins per 15 minutes per client IP + normalized email, plus an account-wide ceiling that
+ * does not depend on the client IP (behind the Vercel rewrite `req.ip` is a rotating egress address). See
+ * login-attempts.ts for the reservation rules.
  */
-const MAX_FAILURES = 5;
-const FAILURE_WINDOW_MS = 15 * 60 * 1000;
-type FailureEntry = { count: number; resetAt: number };
-const failures = new Map<string, FailureEntry>();
-let lastSweep = Date.now();
-
-/** Reserves one attempt for `key` or throws when the limit is reached. Returns a function that gives it back. */
-function reserveAttempt(key: string): () => void {
-  const now = Date.now();
-  if (now - lastSweep > FAILURE_WINDOW_MS) {
-    for (const [k, v] of failures) if (v.resetAt <= now) failures.delete(k);
-    lastSweep = now;
-  }
-  let entry = failures.get(key);
-  if (!entry || entry.resetAt <= now) {
-    entry = { count: 0, resetAt: now + FAILURE_WINDOW_MS };
-    failures.set(key, entry);
-  }
-  if (entry.count >= MAX_FAILURES) throw new UnauthorizedError('Too many login attempts. Try again later.');
-  entry.count += 1;
-  const reserved = entry;
-  return () => {
-    // Only the window this attempt was counted in; a success (clearFailures) or a new window makes this a no-op.
-    if (failures.get(key) !== reserved || reserved.count === 0) return;
-    reserved.count -= 1;
-    if (reserved.count === 0) failures.delete(key);
-  };
-}
-
-function clearFailures(key: string) {
-  failures.delete(key);
-}
+const loginAttempts = createLoginAttemptLimiter({ perClient: 5, perAccount: 20, windowMs: 15 * 60 * 1000 });
 
 // Verified when the account does not exist, so an unknown email costs the same time as a wrong password.
 // Computed once at module load (startup), never per request.
@@ -119,8 +84,8 @@ export function createAuthRouter(prisma: PrismaClient, options: AuthRouterOption
     // The counter key uses the normalized email, the same value the user lookup uses: changing the casing or adding
     // whitespace can never produce a second counter for the same account.
     const email = normalizeEmail(parsed.data.email);
-    const key = `${req.ip}:${email}`;
-    const releaseAttempt = reserveAttempt(key);
+    const clientIp = req.ip ?? 'unknown';
+    const releaseAttempt = loginAttempts.reserve(clientIp, email);
     let credentialsChecked = false;
 
     try {
@@ -137,7 +102,7 @@ export function createAuthRouter(prisma: PrismaClient, options: AuthRouterOption
         throw new UnauthorizedError('Invalid email or password'); // keeps the reserved attempt
       }
       // Correct credentials: the counter resets, whatever happens next (company selection, a database error).
-      clearFailures(key);
+      loginAttempts.clear(clientIp, email);
 
       const roleMemberships = roleKey ? user.memberships.filter((m) => m.role.key === roleKey) : user.memberships;
       const memberships = companyId ? roleMemberships.filter((m) => m.companyId === companyId) : roleMemberships;

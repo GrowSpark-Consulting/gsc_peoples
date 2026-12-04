@@ -1,5 +1,7 @@
 # Render deployment guide: API
 
+> **Current status (2026-12-04):** the live deployment and its verified configuration are documented in [docs/production/](../production/PRODUCTION_READINESS_AUDIT.md). Where this file disagrees with `docs/production/`, follow `docs/production/`.
+
 Date: 2026-11-25. **Nothing has been created or deployed.** Every step that creates, changes or bills a hosted
 resource needs your approval. Values are listed in [production-environment-variables.md](production-environment-variables.md).
 Supersedes `docs/deployment/render-backend-setup.md`.

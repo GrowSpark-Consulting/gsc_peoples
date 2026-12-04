@@ -1,9 +1,10 @@
 'use client';
 
+import { publicEnv } from '@/config/env';
 import { useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { AuthError, AuthHeading, AuthNotice, AuthShell, authButtonClass, authFieldClass, authLabelClass } from '@/components/layout/auth-shell';
 import { FORGOT_FAILED, GENERIC_SENT, NETWORK_ERROR } from '@/lib/auth-messages';
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+const API = publicEnv.apiUrl;
 
 const subscribeNever = () => () => {};
 

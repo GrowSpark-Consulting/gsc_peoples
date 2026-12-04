@@ -1,5 +1,7 @@
 # Production environment variables
 
+> **Current status (2026-12-04):** the live deployment and its verified configuration are documented in [docs/production/](../production/PRODUCTION_READINESS_AUDIT.md). Where this file disagrees with `docs/production/`, follow `docs/production/`.
+
 Date: 2026-11-25. Source of truth: every `process.env` read in the repository (`apps/api/src/config/env.ts`,
 `apps/api/prisma.config.ts`, `apps/api/src/jobs/`, `apps/api/scripts/`, `apps/web/`). No value in this file is real;
 `<...>` marks what an operator supplies. Supersedes `docs/deployment/production-environment-variables.md`.

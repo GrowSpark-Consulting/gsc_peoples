@@ -1,5 +1,7 @@
 # Production acceptance checklist
 
+> **Current status (2026-12-04):** the live deployment and its verified configuration are documented in [docs/production/](../production/PRODUCTION_READINESS_AUDIT.md). Where this file disagrees with `docs/production/`, follow `docs/production/`.
+
 Run only after: migrations applied, bootstrap run, both services deployed, domains live [all APPROVAL, none done]. All data below is **test data created for this run and deleted afterwards** (use names like `ZZ Test …`). Roles: SA = Super Admin, HR = HR Admin, MGR = Manager, EMP = Employee. Create the HR/MGR/EMP test users through the SA's employee-invite flow.
 
 ## 0. Security configuration expectations (verify first)

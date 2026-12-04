@@ -1,5 +1,6 @@
 'use client';
 
+import { publicEnv } from '@/config/env';
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { AuthError, AuthHeading, AuthNotice, AuthShell, authButtonClass, authFieldClass, authLabelClass } from '@/components/layout/auth-shell';
@@ -8,7 +9,7 @@ import {
   ACCOUNT_ACTIVATED, ACTIVATE_FAILED, ACTIVATION_REDIRECT_MS, INVITE_INVALID, NAME_MAX, NAME_TOO_LONG, NETWORK_ERROR,
   PASSWORD_LENGTH, PASSWORD_MAX, PASSWORD_MIN, PASSWORD_MISMATCH, TOKEN_MAX, TOKEN_MIN,
 } from '@/lib/auth-messages';
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+const API = publicEnv.apiUrl;
 
 const subscribeNever = () => () => {};
 const linkClass = 'text-label font-medium text-primary hover:text-primary-hover hover:underline';

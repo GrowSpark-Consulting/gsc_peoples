@@ -1,5 +1,7 @@
 # Rollback and recovery
 
+> **Current status (2026-12-04):** the live deployment and its verified configuration are documented in [docs/production/](../production/PRODUCTION_READINESS_AUDIT.md). Where this file disagrees with `docs/production/`, follow `docs/production/`.
+
 All actions below that change hosted state need explicit approval [APPROVAL].
 
 ## 1. Application rollback (safe, no data change)

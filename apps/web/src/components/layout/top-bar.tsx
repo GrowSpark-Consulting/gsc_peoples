@@ -1,5 +1,6 @@
 'use client';
 
+import { publicEnv } from '@/config/env';
 import { Building2, ChevronDown, Loader2, LogOut, Menu } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -84,7 +85,7 @@ export function TopBar({
         onClick={async () => {
           if (signingOut) return;
           setSigningOut(true);
-          const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+          const api = publicEnv.apiUrl;
           const csrf = document.cookie.split('; ').find((row) => row.startsWith('gsc_csrf='))?.slice('gsc_csrf='.length) ?? '';
           await fetch(`${api}/auth/logout`, {
             method: 'POST',
