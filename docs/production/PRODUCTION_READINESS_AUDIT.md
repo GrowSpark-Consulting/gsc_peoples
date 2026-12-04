@@ -16,7 +16,7 @@ The code base is in strong shape. Lint, typecheck, unit, integration, builds, th
 Production readiness is blocked by operational items that code cannot fix:
 
 1. **The production database passwords are weak and shared between `hr_app` and `hr_migrator`** (S-01, critical).
-2. **6 migrations that `main` depends on are not applied in production.** The deployed commit is unknown (B-01).
+2. **6 migrations that the deployed commit `5a52403` depends on are not applied in production** (B-01, confirmed). Adding an employee (the mandatory ID upload), the employee ID panel and the AI pages fail until they are applied.
 3. **Backup and restore have not been verified.**
 4. **Supabase Storage has not been verified in production.**
 5. **No PostgreSQL 17 migration rehearsal was run.**
@@ -100,7 +100,7 @@ Exact names and values: PRODUCTION_ENVIRONMENT_VARIABLES.md. The essentials:
 | ID | Action | Where |
 |---|---|---|
 | M-01 | Rotate the `hr_app` and `hr_migrator` passwords (long, random, different). Update Render `SUPABASE_DATABASE_URL` and the operator `.env` | Supabase, Render |
-| M-02 | Identify the deployed commit (Render → Events) and resolve B-01 | Render |
+| M-02 | ~~Identify the deployed commit~~ **Done: `5a52403`.** Resolve B-01: apply the migrations (M-04) and set `IDENTITY_DOC_ENCRYPTION_KEY` plus the `hr-identity-documents` bucket | Render, Supabase |
 | M-03 | Confirm backups/PITR, take a `pg_dump -n hr`, and rehearse a restore on PG 17 | Supabase, operator machine |
 | M-04 | Rehearse the 6 pending migrations on a disposable PG 17, then apply them in production with approval | Operator machine |
 | M-05 | Check the Render env against the matrix: AI flags absent or false, `COOKIE_DOMAIN` empty, no `DATABASE_URL`/`DIRECT_URL`/`SUPABASE_DIRECT_URL`, one instance, auto-deploy off | Render |
@@ -114,7 +114,7 @@ Exact names and values: PRODUCTION_ENVIRONMENT_VARIABLES.md. The essentials:
 
 - **Critical:**
   - S-01 database credentials.
-  - B-01 code/schema mismatch risk (6 pending migrations, deployed commit unknown).
+  - B-01 code/schema mismatch, **live**: `5a52403` is deployed and the 6 migrations are not applied.
 - **High:**
   - Backup and restore not verified.
   - Production Supabase Storage upload/download not verified.

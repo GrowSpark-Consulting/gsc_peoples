@@ -15,9 +15,14 @@ Variable values are in `PRODUCTION_ENVIRONMENT_VARIABLES.md`.
 | Applied schema | 25 tables. **No** `employee_identity_documents`, **no** `ai_*` tables | catalog audit |
 | Pending migrations vs `main` | **6**: `20261127120000_employee_identity_documents`, `20261201090000_ai_foundation`, `20261202090000_ai_feedback_notice`, `20261203090000_ai_notice_terms_cancelled`, `20261204090000_ai_usage_reservations`, `20261204100000_ai_hr_tools` | inferred from the tables present (`hr_app` cannot read `_prisma_migrations`). Consistent with the earlier preflight: 8 applied |
 | Pending vs `release/sprint-4-6-ai-kb-copilot` | 7 (the six above plus `20261205090000_kb_policy_documents`) | git diff |
-| Commit Render is running | **NOT VERIFIED** (no dashboard access) | — |
+| Commit Render is running | **`5a52403`** (latest `main`; CI green). Deployed around 10:52 UTC on 2026-12-04 | owner confirmation, plus live `/health` uptime reset. Tables rechecked after the deploy: still 25, none of the six new ones |
 
-> **Blocker B-01.** If Render already runs `main` at `9f98088`, any endpoint that touches the missing tables fails with a 500 today. That covers identity documents (mandatory in the employee-creation form) and AI history and usage. Check the deployed commit in Render → Events. If it is `9f98088` (or any commit containing those migrations), the database migrations are overdue. If it is older, do **not** redeploy `main` until the migrations are applied.
+> **Blocker B-01: CONFIRMED LIVE (2026-12-04).** Production runs `5a52403`, which needs the 6 pending migrations, and they are not applied. All six migrations only **create new tables** (or change those new tables), so login, employees, departments, leave, attendance, documents, dashboards and notifications are unaffected. What fails today:
+> - **Adding an employee.** The employee record is created, then the mandatory government-ID upload fails, and the form shows an error with a retry that also fails. That gives a 503 if `IDENTITY_DOC_ENCRYPTION_KEY` is unset on Render (it is not declared in `render.yaml`), otherwise a 500 because the table is missing.
+> - **The government-ID panel** on every employee profile.
+> - **AI pages** (`/dashboard/ai-assistant`, conversation history, notice, usage) and the AI status card in Settings. AI is off, but these read the missing tables.
+>
+> Fix: apply the 6 migrations (§3) **and** set `IDENTITY_DOC_ENCRYPTION_KEY`, with the `hr-identity-documents` private bucket created. The alternative is to roll Render back to `f02b376` (the last commit before the identity-document migration), which removes every later feature.
 
 ## 1. Pre-flight (local, no hosted access needed)
 
