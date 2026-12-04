@@ -138,11 +138,16 @@ $rp = @('-h','localhost','-p','5433','-U','postgres')
   -c "CREATE DATABASE hr_rehearsal OWNER hr_migrator"
 ```
 
-3. **Restore.** Read the error summary at the end. Only `role "…" does not exist` lines, for Supabase-internal roles, are acceptable. Any other error means stop.
+3. **Restore.** A Supabase dump cannot go straight into stock PostgreSQL. Supabase tables carry a column option, `ALTER TABLE … ALTER COLUMN … SET (pg_attver=…)`, that only Supabase's build understands, and `pg_restore` then fails every `CREATE TABLE` (found during the 2026-12-04 run). So convert the dump to SQL, drop those lines, and load the rest. This applies to the **local copy only**; production is never touched by it.
 
 ```powershell
-& "$pg\pg_restore.exe" @rp -d hr_rehearsal $dump 2>&1 | Tee-Object "$work\restore-$stamp.log" | Select-String 'error' | Select-Object -First 20
+& "$pg\pg_restore.exe" --no-owner -f "$work\copy.sql" $dump
+Get-Content "$work\copy.sql" | Where-Object { $_ -notmatch 'SET \(pg_attver=' } | Set-Content -Encoding utf8 "$work\copy-clean.sql"
+& "$pg\psql.exe" @rp -d hr_rehearsal -q -f "$work\copy-clean.sql" 2>&1 | Tee-Object "$work\restore-$stamp.log" | Select-String 'ERROR' | Select-Object -First 20
+Remove-Item "$work\copy.sql", "$work\copy-clean.sql"   # plain-text copies of production data
 ```
+
+   Expect no `ERROR` lines. A `role "…" does not exist` error (for a Supabase-internal role) is acceptable; anything else means stop.
 
 4. **Snapshot the row counts and migration state before migrating.** Define the count query once, because it is used again after the migration:
 
@@ -371,3 +376,17 @@ Then update `DEPLOYMENT_CHECKLIST.md` §0 and the B-01 status in `PRODUCTION_REA
 - `prod-audit-after-*.txt`.
 - Exit codes from the storage verification.
 - Smoke-test date and result.
+
+---
+
+## Execution log: 2026-12-04 (database steps run by Claude Code on the owner's instruction)
+
+| Step | Result |
+|---|---|
+| 1. Rotate passwords | **NOT DONE.** Needs the Supabase and Render dashboards. Still open (S-01) |
+| 2. Backup | `C:\gsc-ops\hr-prod-20261204-1108.dump`: 151,731 bytes, SHA-256 `cb794e3c68b9ec7d5c1b815b4e821bea749d0b061fc2daf62d1a37a1cc4d647d`, 25 tables with data, `_prisma_migrations` included. Dumped with `pg_dump` 18 against the 17.12 server, as `hr_migrator`, `sslmode=verify-full` |
+| 3. Rehearsal | Local copy `hr_itest_prodcopy` on **PostgreSQL 18** (no PostgreSQL 17 is installed on the operator machine; deviation noted). The copy matched production: 25 tables, 194 rows, the same 8 applied migrations. `migrate status` listed the same 6 pending; `migrate deploy` applied all 6. Checks: 32 tables; all 25 existing tables kept their exact row counts; the 7 new tables are empty, owned by `hr_migrator`, with RLS on (9 policies); `hr_app` grants exactly as in §3.7c; `hr_app` without a tenant sees 0 of 6 employees; `migrate diff` exit 0. The copy and the plain-text SQL were deleted afterwards |
+| 4. Production apply | Fresh pre-migration backup `C:\gsc-ops\hr-prod-20261204-1110-premigrate.dump` (SHA-256 `c752995c8e890f4e2c2196bc1ce7a7547df75089c7df13bfca66050c31a1baa3`). `migrate status` showed the same 6 pending. `migrate deploy`: all 6 applied, exit 0. `migrate status`: **Database schema is up to date!** Read-only audit as `hr_app`: **32 tables**; the 7 new tables are owned by `hr_migrator` with RLS true; `hr_app` grants match; 9 policies. `/api/v1/health/ready` returns 200 on both Render and Vercel |
+| 5. Identity bucket | **NOT DONE.** Needs the Supabase dashboard |
+| 6. Encryption key | **NOT DONE.** Needs the Render dashboard |
+| 7. Smoke test | Pending Steps 5–6 |
