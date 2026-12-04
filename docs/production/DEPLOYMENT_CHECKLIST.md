@@ -17,7 +17,7 @@ Variable values are in `PRODUCTION_ENVIRONMENT_VARIABLES.md`.
 | Pending vs `release/sprint-4-6-ai-kb-copilot` | 7 (the six above plus `20261205090000_kb_policy_documents`) | git diff |
 | Commit Render is running | **`5a52403`** (latest `main`; CI green). Deployed around 10:52 UTC on 2026-12-04 | owner confirmation, plus live `/health` uptime reset. Tables rechecked after the deploy: still 25, none of the six new ones |
 
-> **Blocker B-01: RESOLVED at the database level (2026-12-04).** The 6 migrations were rehearsed on a copy of production and then applied; see the execution log in MIGRATION_RUNBOOK_B01.md. AI pages, conversation history, the notice and the Settings AI status card now have their tables (AI itself stays disabled). **Adding an employee still needs two dashboard actions** before the mandatory government-ID upload works: set `IDENTITY_DOC_ENCRYPTION_KEY` on Render, and create the private `hr-identity-documents` bucket (runbook Steps 5–6).
+> **Blocker B-01: RESOLVED (2026-12-04).** The 6 migrations were rehearsed on a copy of production and then applied; see the execution log in MIGRATION_RUNBOOK_B01.md. AI pages, conversation history, the notice and the Settings AI status card now have their tables (AI itself stays disabled). The identity-document bucket and encryption key were configured by the owner, and the production smoke test passed: an employee was created with a government ID.
 
 ## 1. Pre-flight (local, no hosted access needed)
 

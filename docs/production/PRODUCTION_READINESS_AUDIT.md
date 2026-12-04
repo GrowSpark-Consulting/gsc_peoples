@@ -16,7 +16,7 @@ The code base is in strong shape. Lint, typecheck, unit, integration, builds, th
 Production readiness is blocked by operational items that code cannot fix:
 
 1. **The production database passwords are weak and shared between `hr_app` and `hr_migrator`** (S-01, critical).
-2. ~~6 pending migrations (B-01)~~: **applied 2026-12-04 after a rehearsal on a production copy.** Identity documents still need `IDENTITY_DOC_ENCRYPTION_KEY` on Render and the private `hr-identity-documents` bucket before employees can be added.
+2. ~~6 pending migrations (B-01)~~: **applied 2026-12-04 after a rehearsal on a production copy.** Identity-document bucket and encryption key configured; production smoke test passed (employee created with ID).
 3. **Backup and restore have not been verified.**
 4. **Supabase Storage has not been verified in production.**
 5. **No PostgreSQL 17 migration rehearsal was run.**
@@ -105,7 +105,7 @@ Exact names and values: PRODUCTION_ENVIRONMENT_VARIABLES.md. The essentials:
 | M-04 | ~~Rehearse and apply the 6 migrations~~ **Done 2026-12-04** (rehearsed on a PostgreSQL 18 copy of production; see the runbook execution log) | — |
 | M-05 | Check the Render env against the matrix: AI flags absent or false, `COOKIE_DOMAIN` empty, no `DATABASE_URL`/`DIRECT_URL`/`SUPABASE_DIRECT_URL`, one instance, auto-deploy off | Render |
 | M-06 | Check the Vercel env: `NEXT_PUBLIC_API_URL=/api/v1`, and `RENDER_API_URL` equal to the live host `https://gsc-peoples.onrender.com` | Vercel |
-| M-07a | **Create the private `hr-identity-documents` bucket and set `IDENTITY_DOC_ENCRYPTION_KEY` on Render** (runbook Steps 5–6). Employee creation is blocked until both are done | Supabase, Render |
+| M-07a | ~~Identity bucket and encryption key~~ **Done 2026-12-04**; smoke test passed | — |
 | M-07 | Confirm the `hr-documents` bucket (and `hr-identity-documents`) exists and is **private**. Run the upload/download smoke test, including a ~9 MB file through the rewrite | Supabase, browser |
 | M-08 | Confirm the Render Blueprint is linked to the existing service (`render.yaml` says `gsc-peoples-api`; the host is `gsc-peoples`) | Render |
 | M-09 | Decide whether to schedule the document purge cron (billed) | Approval |
@@ -115,7 +115,7 @@ Exact names and values: PRODUCTION_ENVIRONMENT_VARIABLES.md. The essentials:
 
 - **Critical:**
   - S-01 database credentials.
-  - ~~B-01 code/schema mismatch~~: migrations applied 2026-12-04. Remaining for identity documents: encryption key plus bucket (High, manual).
+  - ~~B-01 code/schema mismatch~~: migrations applied, identity documents configured, and the smoke test passed on 2026-12-04.
 - **High:**
   - Backup and restore not verified.
   - Production Supabase Storage upload/download not verified.
